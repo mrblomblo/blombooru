@@ -408,26 +408,110 @@ Object.assign(MediaViewer.prototype, {
         }
     },
 
+    isMultiFrameMedia() {
+        const type = this.currentMedia?.file_type;
+        return type === 'video' || type === 'gif';
+    },
+
+    async fetchWDPredictionStream(btn, mediaId, signal) {
+        const res = await fetch('/api/ai-tagger/predict-stream', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                media_ids: [mediaId],
+                general_threshold: this.wdTaggerSettings.generalThreshold,
+                character_threshold: this.wdTaggerSettings.characterThreshold,
+                model_name: this.wdTaggerSettings.modelName
+            }),
+            signal
+        });
+
+        if (!res.ok) {
+            const error = await res.json().catch(() => ({}));
+            throw new Error(error.detail || 'Prediction failed');
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let result = null;
+
+        const handleBlock = (block) => {
+            for (const line of block.split('\n')) {
+                const trimmed = line.trim();
+                if (!trimmed.startsWith('data:')) continue;
+                let data;
+                try {
+                    data = JSON.parse(trimmed.slice(5).trim());
+                } catch (e) {
+                    continue;
+                }
+                if (data.type === 'frame_progress') {
+                    const baseText = window.i18n.t('media.progress.predicting');
+                    const framesText = window.i18n.t('common.frames_progress', {
+                        done: data.frames_done || 0,
+                        total: data.frames_total || 0
+                    });
+                    this.setButtonState(btn, `${baseText} (${framesText})`, true);
+                } else if (data.type === 'result') {
+                    result = { tags: data.tags || [] };
+                } else if (data.type === 'error') {
+                    throw new Error(data.error || 'Prediction failed');
+                }
+            }
+        };
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, '\n');
+            const parts = buffer.split('\n\n');
+            buffer = parts.pop() || '';
+            parts.forEach(handleBlock);
+            if (result) {
+                try { await reader.cancel(); } catch (e) { }
+                break;
+            }
+        }
+        if (!result && buffer.trim()) handleBlock(buffer);
+        if (!result) throw new Error('Prediction failed');
+        return result;
+    },
+
     async performWDPrediction(btn) {
         this.setButtonState(btn, window.i18n.t('media.progress.predicting'), true);
 
-        try {
-            const res = await fetch(`/api/ai-tagger/predict/${this.mediaId}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    general_threshold: this.wdTaggerSettings.generalThreshold,
-                    character_threshold: this.wdTaggerSettings.characterThreshold,
-                    model_name: this.wdTaggerSettings.modelName
-                })
-            });
+        if (this._wdPredictAbort) this._wdPredictAbort.abort();
+        const abortController = new AbortController();
+        this._wdPredictAbort = abortController;
+        const mediaId = this.mediaId;
 
-            if (!res.ok) {
-                const error = await res.json().catch(() => ({}));
-                throw new Error(error.detail || 'Prediction failed');
+        try {
+            let result;
+            if (this.isMultiFrameMedia()) {
+                result = await this.fetchWDPredictionStream(btn, mediaId, abortController.signal);
+            } else {
+                const res = await fetch(`/api/ai-tagger/predict/${mediaId}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        general_threshold: this.wdTaggerSettings.generalThreshold,
+                        character_threshold: this.wdTaggerSettings.characterThreshold,
+                        model_name: this.wdTaggerSettings.modelName
+                    }),
+                    signal: abortController.signal
+                });
+
+                if (!res.ok) {
+                    const error = await res.json().catch(() => ({}));
+                    throw new Error(error.detail || 'Prediction failed');
+                }
+
+                result = await res.json();
             }
 
-            const result = await res.json();
+            // User navigated to another post while predicting :(
+            if (abortController.signal.aborted || mediaId !== this.mediaId) return;
 
             // Get current tags from input
             const tagsInput = this.el('tags-input');
@@ -487,9 +571,11 @@ Object.assign(MediaViewer.prototype, {
             }
 
         } catch (e) {
+            if (e.name === 'AbortError') return;
             console.error('Error predicting tags:', e);
             app.showNotification(window.i18n.t('notifications.media.error_predicting_tags', { error: e.message }), 'error');
         } finally {
+            if (this._wdPredictAbort === abortController) this._wdPredictAbort = null;
             this.setButtonState(btn, window.i18n.t('media.tags.predict_tags'), false);
         }
     },

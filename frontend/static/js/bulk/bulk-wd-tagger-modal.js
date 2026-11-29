@@ -372,6 +372,21 @@ class BulkWDTaggerModal extends BulkTagModalBase {
             throw new Error(data.error);
         }
 
+        if (data.type === 'frame_progress') {
+            // Per-frame progress for videos / animated images (frames_total may shrink while sampling)
+            const baseText = window.i18n.t('bulk_modal.progress.predicting_tags');
+            const framesText = window.i18n.t('common.frames_progress', {
+                done: data.frames_done || 0,
+                total: data.frames_total || 0
+            });
+            this.updateScanProgress(
+                this.processedMediaIds.size,
+                this.totalCount,
+                `${baseText} (${framesText})`
+            );
+            return false;
+        }
+
         if (data.media_id != null) {
             const mediaIdStr = String(data.media_id);
             this.processedMediaIds.add(mediaIdStr);

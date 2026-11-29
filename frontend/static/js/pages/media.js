@@ -678,6 +678,10 @@ class MediaViewer extends MediaViewerBase {
             this._suggestedTagsAbort.abort();
             this._suggestedTagsAbort = null;
         }
+        if (this._wdPredictAbort) {
+            this._wdPredictAbort.abort();
+            this._wdPredictAbort = null;
+        }
         if (this.tooltipHelper) {
             this.tooltipHelper.destroy();
         }
