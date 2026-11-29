@@ -25,6 +25,7 @@ class Settings:
         self.DATA_DIR = self.BASE_DIR / "data"
         self.MODELS_DIR = self.DATA_DIR / "models"
         self.CUSTOM_MODELS_DIR = self.DATA_DIR / "custom_models"
+        self.AI_TAGGER_JOBS_DIR = self.DATA_DIR / "ai_tagger_jobs"
         self.SETTINGS_FILE = self.DATA_DIR / "settings.json"
         
         self.ORIGINAL_DIR.mkdir(parents=True, exist_ok=True)
@@ -35,6 +36,7 @@ class Settings:
         self.DATA_DIR.mkdir(parents=True, exist_ok=True)
         self.MODELS_DIR.mkdir(parents=True, exist_ok=True)
         self.CUSTOM_MODELS_DIR.mkdir(parents=True, exist_ok=True)
+        self.AI_TAGGER_JOBS_DIR.mkdir(parents=True, exist_ok=True)
         
         self.file_settings = self._load_file_settings()
         self.settings = self._get_default_settings()

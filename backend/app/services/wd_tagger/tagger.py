@@ -32,7 +32,7 @@ from .preprocessing import (
     extract_video_frame,
     prepare_image,
 )
-from .frame_sampler import sample_file_frames, shutdown_frame_sampler
+from .frame_sampler import open_frame_reader, sample_file_frames, shutdown_frame_sampler
 from .multiframe import MultiFrameSettings, aggregate_frame_scores, get_multi_frame_settings
 from .registry import (
     AVAILABLE_MODELS,
@@ -467,11 +467,14 @@ class WDTagger:
         self,
         frames: List[np.ndarray],
         config: Optional[ModelInferenceConfig] = None,
+        model_name: Optional[str] = None,
     ) -> np.ndarray:
         """Run inference on prepared frames, halving the batch on out-of-memory errors.
 
         Returns probabilities with shape ``[len(frames), num_labels]``.
         """
+        if model_name is not None and (self._model is None or self._current_model_name != model_name):
+            self.ensure_loaded(model_name)
         cfg = self._resolve_loaded_config(config)
         batch = np.stack(frames, axis=0)
         try:
@@ -482,8 +485,8 @@ class WDTagger:
             logger.warning(f"OOM at frame batch size {len(frames)}, halving and retrying...")
             self._oom_encountered = True
             mid = len(frames) // 2
-            first = self.infer_frame_batch(frames[:mid], config=cfg)
-            second = self.infer_frame_batch(frames[mid:], config=cfg)
+            first = self.infer_frame_batch(frames[:mid], config=cfg, model_name=model_name)
+            second = self.infer_frame_batch(frames[mid:], config=cfg, model_name=model_name)
             return np.concatenate([first, second], axis=0)
 
     def infer_frames(
@@ -812,6 +815,85 @@ class WDTagger:
         )
         return frames
 
+    def prepare_frames_with_timestamps(
+        self,
+        file_path: str,
+        config: Optional[ModelInferenceConfig] = None,
+        multi_frame: Optional[MultiFrameSettings] = None,
+        is_cancelled: Optional[Callable[[], bool]] = None,
+        max_frames: Optional[int] = None,
+        duration: Optional[float] = None,
+    ) -> Tuple[str, Optional[List[np.ndarray]], Optional[List[float]]]:
+        """Load and preprocess frames along with sampled timestamps for animated media."""
+        frames: List[Image.Image] = []
+        try:
+            multi = multi_frame or get_multi_frame_settings()
+            limit = multi.effective_max_frames if max_frames is None else max(1, int(max_frames))
+            frames, sampled = sample_file_frames(
+                file_path,
+                max_frames=limit,
+                dedup_max_distance=multi.dedup_max_distance,
+                is_cancelled=is_cancelled,
+                duration=duration,
+            )
+            if not frames:
+                return (file_path, None, None)
+            prepared = [self._prepare_image(frame, config=config) for frame in frames]
+            timestamps = list(sampled.timestamps) if sampled is not None else None
+            return (file_path, prepared, timestamps)
+        except Exception as e:
+            logger.debug(f"Failed to prepare frames for {file_path}: {e}")
+            return (file_path, None, None)
+        finally:
+            for frame in frames:
+                try:
+                    frame.close()
+                except Exception:
+                    pass
+
+    def prepare_frames_for_timestamps(
+        self,
+        file_path: str,
+        timestamps: List[float],
+        config: Optional[ModelInferenceConfig] = None,
+        is_cancelled: Optional[Callable[[], bool]] = None,
+        duration: Optional[float] = None,
+    ) -> Tuple[str, Optional[List[np.ndarray]]]:
+        """Decode and preprocess only the requested timestamps for resuming animated media."""
+        frames: List[Optional[Image.Image]] = []
+        reader = None
+        still = None
+        try:
+            if not timestamps:
+                return (file_path, [])
+            reader, still = open_frame_reader(file_path, duration=duration)
+            if reader is None:
+                if still is None:
+                    return (file_path, None)
+                return (file_path, [self._prepare_image(still, config=config)])
+            frames = reader.read_many(timestamps, is_cancelled=is_cancelled)
+            if is_cancelled and is_cancelled():
+                return (file_path, None)
+            prepared = [self._prepare_image(f, config=config) for f in frames if f is not None]
+            return (file_path, prepared if prepared else None)
+        except Exception as e:
+            logger.debug(f"Failed to prepare resumed frames for {file_path}: {e}")
+            return (file_path, None)
+        finally:
+            if reader is not None:
+                reader.close()
+            if still is not None:
+                try:
+                    still.close()
+                except Exception:
+                    pass
+            for frame in frames:
+                if frame is not None:
+                    try:
+                        frame.close()
+                    except Exception:
+                        pass
+
     def prepare_frames_from_path(
         self,
         file_path: str,
@@ -822,28 +904,15 @@ class WDTagger:
         duration: Optional[float] = None,
     ) -> Tuple[str, Optional[List[np.ndarray]]]:
         """Load and preprocess every frame to tag for a file (``None`` on failure)."""
-        frames: List[Image.Image] = []
-        try:
-            frames = self.load_frames_from_path(
-                file_path,
-                multi_frame=multi_frame,
-                is_cancelled=is_cancelled,
-                max_frames=max_frames,
-                duration=duration,
-            )
-            if not frames:
-                return (file_path, None)
-            prepared = [self._prepare_image(frame, config=config) for frame in frames]
-            return (file_path, prepared)
-        except Exception as e:
-            logger.debug(f"Failed to prepare frames for {file_path}: {e}")
-            return (file_path, None)
-        finally:
-            for frame in frames:
-                try:
-                    frame.close()
-                except Exception:
-                    pass
+        fp, prepared, _ = self.prepare_frames_with_timestamps(
+            file_path,
+            config=config,
+            multi_frame=multi_frame,
+            is_cancelled=is_cancelled,
+            max_frames=max_frames,
+            duration=duration,
+        )
+        return (fp, prepared)
 
     def submit_prepare_frames(
         self,
@@ -856,6 +925,32 @@ class WDTagger:
         """Schedule :meth:`prepare_frames_from_path` on the preprocess pool and return its future."""
         return self._preprocess_executor.submit(
             self.prepare_frames_from_path, file_path, config, multi_frame, is_cancelled, None, duration,
+        )
+
+    def submit_prepare_frames_with_timestamps(
+        self,
+        file_path: str,
+        config: Optional[ModelInferenceConfig] = None,
+        multi_frame: Optional[MultiFrameSettings] = None,
+        is_cancelled: Optional[Callable[[], bool]] = None,
+        duration: Optional[float] = None,
+    ):
+        """Schedule :meth:`prepare_frames_with_timestamps` on the preprocess pool."""
+        return self._preprocess_executor.submit(
+            self.prepare_frames_with_timestamps, file_path, config, multi_frame, is_cancelled, None, duration,
+        )
+
+    def submit_prepare_frames_for_timestamps(
+        self,
+        file_path: str,
+        timestamps: List[float],
+        config: Optional[ModelInferenceConfig] = None,
+        is_cancelled: Optional[Callable[[], bool]] = None,
+        duration: Optional[float] = None,
+    ):
+        """Schedule :meth:`prepare_frames_for_timestamps` on the preprocess pool."""
+        return self._preprocess_executor.submit(
+            self.prepare_frames_for_timestamps, file_path, timestamps, config, is_cancelled, duration,
         )
 
     def _prepare_image_from_path(

@@ -42,6 +42,7 @@ from .registry import (
     parse_label_data,
 )
 from .tagger import WDTagger, get_wd_tagger
+from .job_manager import AITaggerJobManager, ForegroundStreamSession, ai_tagger_job_manager
 from .frame_sampler import sample_file_frames, sample_frames, target_frame_count
 from .multiframe import (
     MultiFrameSettings,
@@ -52,6 +53,7 @@ from .multiframe import (
 )
 
 __all__ = [
+    "AITaggerJobManager",
     "AVAILABLE_MODELS",
     "BUILTIN_MODEL_CONFIGS",
     "CONFIG_JSON_FILENAMES",
@@ -59,6 +61,7 @@ __all__ = [
     "CustomModelManager",
     "DownloadCancelledException",
     "DownloadTask",
+    "ForegroundStreamSession",
     "LABEL_FILENAME",
     "LEGACY_MODEL_VARIANTS",
     "MODEL_ACCURACY_RANKING",
@@ -72,6 +75,7 @@ __all__ = [
     "OPTIMAL_BATCH_SIZES",
     "WDTagger",
     "aggregate_frame_scores",
+    "ai_tagger_job_manager",
     "apply_output_postprocessing",
     "cancellable_hf_download",
     "clamp_model_config",
