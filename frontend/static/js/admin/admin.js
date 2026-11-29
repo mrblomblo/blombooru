@@ -23,6 +23,7 @@ class AdminPanel {
         this.setupEventListeners();
         this.system.loadSettings();
         this.content.loadAITaggerSettings();
+        this.content.loadAITaggerJobs();
         this.content.loadNearDuplicateSettings();
         this.content.setupTagManagement();
         this.content.setupAlbumManagement();
