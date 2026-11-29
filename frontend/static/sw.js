@@ -65,6 +65,7 @@ const STATIC_ASSETS = [
     '/static/js/components/acknowledgements-modal.js',
     '/static/js/components/keybinding-manager.js',
     '/static/js/components/ai-tag-utils.js',
+    '/static/js/components/ai-tagger-job-banner.js',
     '/static/js/components/fullscreen-mediaviewer.js',
     '/static/js/components/media-viewer-base.js',
     '/static/js/components/media-picker-modal.js',

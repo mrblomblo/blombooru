@@ -39,6 +39,7 @@
         window.CURRENT_LANGUAGE = '{{ current_language() }}';
         window.SIDEBAR_FILTER_MODE = '{{ sidebar_filter_mode if sidebar_filter_mode is defined else "" }}';
         window._appName = '{{ app_name | e }}';
+        window.CACHE_BUSTER = '{{ cache_buster }}';
     </script>
     <script id="translations-data" type="application/json">
         {{ get_translations_json() | safe }}
@@ -281,6 +282,10 @@
                     </form>
                 </div>
             </div>
+            {% if is_admin(request) %}
+            <div id="ai-tagger-job-banner" class="border-t surface-light" style="display: none;" role="status"
+                aria-live="polite"></div>
+            {% endif %}
         </header>
         {% endblock %}
         {% endif %}
@@ -338,6 +343,7 @@
         <script src="/static/js/components/tag-preview.js?v={{ cache_buster }}"></script>
         <script src="/static/js/format-registry.js?v={{ cache_buster }}"></script>
         <script src="/static/js/components/tag-autocomplete.js?v={{ cache_buster }}"></script>
+        <script src="/static/js/components/ai-tagger-job-banner.js?v={{ cache_buster }}"></script>
 
         {% if show_header is not defined or show_header %}
         <script>
@@ -375,6 +381,7 @@
                 const adjustPadding = () => {
                     const height = header.getBoundingClientRect().height;
                     mainScroll.style.paddingTop = `${height}px`;
+                    mainScroll.style.scrollPaddingTop = `${height}px`;
                     // For sticky elements
                     document.documentElement.style.setProperty('--header-height', `${height}px`);
                 };
