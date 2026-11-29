@@ -62,6 +62,7 @@ class BlombooruTestSandboxMixin:
         self.data_dir = self.tmp_path / "data"
         self.custom_themes_dir = self.data_dir / "custom_themes"
         self.custom_models_dir = self.data_dir / "custom_models"
+        self.ai_tagger_jobs_dir = self.data_dir / "ai_tagger_jobs"
 
         self.original_dir.mkdir(parents=True, exist_ok=True)
         self.thumbnail_dir.mkdir(parents=True, exist_ok=True)
@@ -71,6 +72,7 @@ class BlombooruTestSandboxMixin:
         self.chunks_dir.mkdir(parents=True, exist_ok=True)
         self.custom_themes_dir.mkdir(parents=True, exist_ok=True)
         self.custom_models_dir.mkdir(parents=True, exist_ok=True)
+        self.ai_tagger_jobs_dir.mkdir(parents=True, exist_ok=True)
 
         self.upload_sessions_dir = self.cache_dir / "upload-sessions"
         self.upload_sessions_dir.mkdir(parents=True, exist_ok=True)
@@ -88,6 +90,7 @@ class BlombooruTestSandboxMixin:
         self.old_stripped_cache_dir = getattr(settings, "STRIPPED_CACHE_DIR", None)
         self.old_data_dir = settings.DATA_DIR
         self.old_custom_models_dir = getattr(settings, "CUSTOM_MODELS_DIR", None)
+        self.old_ai_tagger_jobs_dir = getattr(settings, "AI_TAGGER_JOBS_DIR", None)
         self.old_settings_file = settings.SETTINGS_FILE
         self.old_settings_dict = dict(settings.settings)
         self.old_file_settings_dict = dict(settings.file_settings)
@@ -101,6 +104,7 @@ class BlombooruTestSandboxMixin:
         settings.STRIPPED_CACHE_DIR = self.stripped_cache_dir
         settings.DATA_DIR = self.data_dir
         settings.CUSTOM_MODELS_DIR = self.custom_models_dir
+        settings.AI_TAGGER_JOBS_DIR = self.ai_tagger_jobs_dir
         settings.SETTINGS_FILE = self.data_dir / "settings.json"
         settings.file_settings = {}
         settings.settings = settings._get_default_settings()
@@ -133,6 +137,8 @@ class BlombooruTestSandboxMixin:
         settings.DATA_DIR = self.old_data_dir
         if self.old_custom_models_dir is not None:
             settings.CUSTOM_MODELS_DIR = self.old_custom_models_dir
+        if getattr(self, "old_ai_tagger_jobs_dir", None) is not None:
+            settings.AI_TAGGER_JOBS_DIR = self.old_ai_tagger_jobs_dir
         settings.SETTINGS_FILE = self.old_settings_file
         settings.file_settings = self.old_file_settings_dict
         settings.settings = self.old_settings_dict
