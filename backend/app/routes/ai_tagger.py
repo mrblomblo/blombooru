@@ -1,4 +1,5 @@
 import asyncio
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
+import numpy as np
 from PIL import Image
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
@@ -20,9 +22,12 @@ from ..services.wd_tagger import (
     DownloadCancelledException,
     WDTagger,
     clamp_model_config,
+    clamp_multi_frame_consistency,
+    clamp_multi_frame_max_frames,
     clamp_threshold,
     classify_uploaded_filename,
     custom_model_manager,
+    get_multi_frame_settings,
     get_wd_tagger,
     is_custom_model_id,
 )
@@ -287,6 +292,9 @@ class WDTaggerSettingsRequest(BaseModel):
     blacklisted_tags: Optional[List[str]] = None
     blacklisted_categories: Optional[List[str]] = None
     inference_config: Optional[Dict[str, Any]] = None
+    multi_frame_enabled: Optional[bool] = None
+    multi_frame_max_frames: Optional[int] = None
+    multi_frame_consistency: Optional[int] = None
 
 class TestModelRequest(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
@@ -352,6 +360,21 @@ async def update_settings(
 
     if req.blacklisted_categories is not None:
         current_settings["blacklisted_categories"] = req.blacklisted_categories
+
+    if req.multi_frame_enabled is not None:
+        current_settings["multi_frame_enabled"] = bool(req.multi_frame_enabled)
+
+    if req.multi_frame_max_frames is not None:
+        current_settings["multi_frame_max_frames"] = clamp_multi_frame_max_frames(
+            req.multi_frame_max_frames,
+            current_settings.get("multi_frame_max_frames", 12),
+        )
+
+    if req.multi_frame_consistency is not None:
+        current_settings["multi_frame_consistency"] = clamp_multi_frame_consistency(
+            req.multi_frame_consistency,
+            current_settings.get("multi_frame_consistency", 30),
+        )
 
     target_model = current_settings["model_name"]
     if req.inference_config is not None and WDTagger.is_valid_model(target_model):
@@ -820,7 +843,8 @@ async def predict_tags(
                 character_threshold=request.character_threshold,
                 hide_rating_tags=request.hide_rating_tags,
                 character_tags_first=request.character_tags_first,
-                model_name=request.model_name
+                model_name=request.model_name,
+                duration=media.duration,
             )
         
         predictions = await loop.run_in_executor(_inference_executor, do_predict)
@@ -987,7 +1011,6 @@ async def predict_tags_stream(
     
     # Build file info
     file_info = []
-    path_to_id = {}
     failed_ids = []
     
     for media_id in batch_request.media_ids:
@@ -1000,8 +1023,7 @@ async def predict_tags_stream(
         
         if file_path:
             path_str = str(file_path)
-            file_info.append((media_id, path_str))
-            path_to_id[path_str] = media_id
+            file_info.append((media_id, path_str, media.duration))
         else:
             failed_ids.append(media_id)
     
@@ -1038,6 +1060,7 @@ async def predict_tags_stream(
         disconnect_task = asyncio.create_task(watch_disconnect())
 
         tagger = None
+        cancel_pending = None
         try:
             tagger = get_wd_tagger()
             loop = asyncio.get_event_loop()
@@ -1051,71 +1074,137 @@ async def predict_tags_stream(
                 if not finished:
                     yield value
             
-            file_paths = [fp for _, fp in file_info]
-            total = len(file_paths)
+            total = len(file_info)
             processed = 0
             blacklisted_tags = settings.WD_TAGGER_SETTINGS.get("blacklisted_tags", [])
             blacklisted_categories = settings.WD_TAGGER_SETTINGS.get("blacklisted_categories", [])
-            
+            multi_frame = get_multi_frame_settings()
+            cfg = tagger._resolve_loaded_config()
+            is_cancelled = disconnect_event.is_set
+
             max_stream_batch = tagger.get_optimal_batch_size(batch_request.model_name)
             target_size = 1
-            i = 0
-            
-            while i < total:
+
+            units = [
+                {"media_id": media_id, "path": fp, "duration": duration, "future": None,
+                 "frames_total": 0, "scores": []}
+                for media_id, fp, duration in file_info
+            ]
+            prefetch = max(1, getattr(tagger, "_num_preprocess_workers", 2))
+            next_submit = 0
+            next_collect = 0
+            frame_queue: deque = deque()
+
+            def submit_next():
+                nonlocal next_submit
+                while next_submit < total and next_submit < next_collect + prefetch:
+                    unit = units[next_submit]
+                    unit["future"] = tagger.submit_prepare_frames(
+                        unit["path"], cfg, multi_frame, is_cancelled, unit["duration"],
+                    )
+                    next_submit += 1
+
+            def cancel_pending():
+                for unit in units:
+                    fut = unit.get("future")
+                    if fut is not None and not fut.done():
+                        fut.cancel()
+
+            def result_event(unit, tags):
+                nonlocal processed
+                processed += 1
+                final_tags = postprocess_predicted_tags(
+                    tags, db, blacklisted_tags, blacklisted_categories
+                )
+                unit["scores"] = []
+                return f"data: {json.dumps({'type': 'result', 'media_id': unit['media_id'], 'tags': final_tags, 'progress': processed, 'total': total})}\n\n"
+
+            def frame_progress_event(unit):
+                return f"data: {json.dumps({'type': 'frame_progress', 'media_id': unit['media_id'], 'frames_done': len(unit['scores']), 'frames_total': unit['frames_total']})}\n\n"
+
+            submit_next()
+
+            while True:
                 if disconnect_event.is_set() or await request.is_disconnected():
                     disconnect_event.set()
+                    cancel_pending()
                     return
-                
-                actual_chunk_size = min(target_size, total - i)
-                batch_paths = file_paths[i:i + actual_chunk_size]
-                
-                def do_chunk():
-                    return tagger._process_chunk_oom_protected(
-                        batch_paths,
-                        batch_request.general_threshold,
-                        batch_request.character_threshold,
-                        batch_request.hide_rating_tags,
-                        batch_request.character_tags_first,
-                        is_cancelled=lambda: disconnect_event.is_set()
-                    )
-                
-                chunk_results = None
+
+                # Fill the frame queue up to the current batch size
+                while len(frame_queue) < target_size and next_collect < total:
+                    unit_index = next_collect
+                    unit = units[unit_index]
+                    prepared = None
+                    async for finished, value in run_with_heartbeat(asyncio.wrap_future(unit["future"])):
+                        if finished:
+                            _, prepared = value
+                        else:
+                            yield value
+                    unit["future"] = None
+                    next_collect += 1
+                    submit_next()
+
+                    if disconnect_event.is_set():
+                        cancel_pending()
+                        return
+
+                    if not prepared:
+                        yield result_event(unit, [])
+                        await asyncio.sleep(0)
+                        continue
+
+                    unit["frames_total"] = len(prepared)
+                    for frame in prepared:
+                        frame_queue.append((unit_index, frame))
+                    if len(prepared) > 1:
+                        yield frame_progress_event(unit)
+
+                if not frame_queue:
+                    break
+
+                batch_count = min(target_size, len(frame_queue))
+                batch_items = [frame_queue.popleft() for _ in range(batch_count)]
+                batch_frames = [frame for _, frame in batch_items]
+
+                def do_infer():
+                    return tagger.infer_frame_batch(batch_frames, config=cfg)
+
+                probs = None
                 async for finished, value in run_with_heartbeat(
-                    loop.run_in_executor(_inference_executor, do_chunk)
+                    loop.run_in_executor(_inference_executor, do_infer)
                 ):
                     if finished:
-                        chunk_results = value
+                        probs = value
                     else:
                         yield value
-                
+
                 if disconnect_event.is_set() or await request.is_disconnected():
                     disconnect_event.set()
+                    cancel_pending()
                     return
                 
-                for fp in batch_paths:
-                    if disconnect_event.is_set() or await request.is_disconnected():
-                        disconnect_event.set()
-                        return
+                touched: List[int] = []
+                for (unit_index, _), row in zip(batch_items, probs):
+                    units[unit_index]["scores"].append(row)
+                    if unit_index not in touched:
+                        touched.append(unit_index)
                     
-                    media_id = path_to_id.get(fp)
-                    processed += 1
-                    tags = chunk_results.get(fp, [])
-                    
-                    final_tags = postprocess_predicted_tags(
-                        tags, db, blacklisted_tags, blacklisted_categories
-                    )
-                    
-                    event = {
-                        "type": "result",
-                        "media_id": media_id,
-                        "tags": final_tags,
-                        "progress": processed,
-                        "total": total
-                    }
-                    yield f"data: {json.dumps(event)}\n\n"
+                for unit_index in touched:
+                    unit = units[unit_index]
+                    if unit["frames_total"] > 1:
+                        yield frame_progress_event(unit)
+                    if len(unit["scores"]) >= unit["frames_total"]:
+                        tags = tagger.aggregate_scores(
+                            np.stack(unit["scores"], axis=0),
+                            batch_request.general_threshold,
+                            batch_request.character_threshold,
+                            batch_request.hide_rating_tags,
+                            batch_request.character_tags_first,
+                            multi_frame=multi_frame,
+                        )
+                        yield result_event(unit, tags)
                     await asyncio.sleep(0)
                 
-                i += actual_chunk_size
                 target_size = tagger.next_batch_size(target_size, max_stream_batch)
             
             # Completion event
@@ -1130,6 +1219,8 @@ async def predict_tags_stream(
                 yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
         finally:
             disconnect_event.set()
+            if cancel_pending is not None:
+                cancel_pending()
             if disconnect_task and not disconnect_task.done():
                 disconnect_task.cancel()
             if tagger is not None:
