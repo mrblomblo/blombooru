@@ -179,6 +179,13 @@ def get_custom_theme_files_generator() -> Generator[Tuple[str, Path], None, None
         if css_file.is_file():
             yield (f"custom_themes/{css_file.name}", css_file)
 
+def get_custom_background_files_generator() -> Generator[Tuple[str, Path], None, None]:
+    """Yields the active standalone uploaded custom background file for backup (never orphans)."""
+    from ..services.custom_background import get_active_background_path
+    active_path = get_active_background_path()
+    if active_path is not None and active_path.is_file() and not active_path.is_symlink():
+        yield (f"custom_backgrounds/{active_path.name}", active_path)
+
 def _safe_extract_media_file(zf: zipfile.ZipFile, zip_entry_name: str, rel_dest_path: str) -> Path:
     """Extracts a media file into ORIGINAL_DIR with path traversal protection."""
     base_dir = settings.ORIGINAL_DIR.resolve()
@@ -268,7 +275,7 @@ def import_full_backup(zip_source, db: Session) -> dict:
         settings_data = backup_data.get('settings')
         settings_stats = {"imported": False}
         if settings_data and isinstance(settings_data, dict):
-            settings_stats = import_settings_logical(db, settings_data)
+            settings_stats = import_settings_logical(db, settings_data, zf=zf)
 
     # Invalidate all caches
     invalidate_media_cache()
@@ -934,8 +941,20 @@ def import_custom_themes_logical(db: Session, zf: zipfile.ZipFile, themes_list: 
 
     return {"imported": imported_count}
 
-def import_settings_logical(db: Session, settings_dict: dict) -> dict:
-    """Restores non-sensitive UI and application settings and resolves custom background media ID."""
+def import_settings_logical(
+    db: Session,
+    settings_dict: dict,
+    zf: zipfile.ZipFile = None,
+) -> dict:
+    """Restores non-sensitive UI and application settings and resolves custom background assets."""
+    from ..services.custom_background import (
+        MAX_WALLPAPER_BYTES,
+        cleanup_orphaned_custom_backgrounds,
+        is_valid_background_filename,
+        sanitize_custom_background_dict,
+        validate_and_import_background_bytes,
+    )
+
     safe_settings = dict(settings_dict)
 
     # Blacklist sensitive host infrastructure parameters and initial state
@@ -943,20 +962,75 @@ def import_settings_logical(db: Session, settings_dict: dict) -> dict:
     for key in sensitive_keys:
         safe_settings.pop(key, None)
 
-    # Handle custom_background and map media_hash -> media_id
-    if "custom_background" in safe_settings and isinstance(safe_settings["custom_background"], dict):
+    custom_bg_file_restored = False
+    has_custom_bg = "custom_background" in safe_settings and isinstance(safe_settings["custom_background"], dict)
+
+    # Handle custom_background: restore uploaded wallpaper or map media_hash -> media_id
+    if has_custom_bg:
         bg = dict(safe_settings["custom_background"])
         media_hash = bg.pop("media_hash", None)
-        if media_hash:
-            media_record = db.query(Media).filter(Media.hash == media_hash).first()
-            if media_record:
-                bg["media_id"] = media_record.id
+        uploaded_sha256 = bg.pop("uploaded_sha256", None)
+        uploaded_archive_path = bg.pop("uploaded_archive_path", None)
+        uploaded_filename = bg.get("uploaded_filename")
+
+        if uploaded_filename:
+            restored_name = None
+            if not is_valid_background_filename(uploaded_filename):
+                logger.warning(f"Rejected invalid custom_background uploaded_filename in backup: {uploaded_filename!r}")
             else:
+                expected_entry = f"custom_backgrounds/{uploaded_filename}"
+                if uploaded_archive_path and uploaded_archive_path != expected_entry:
+                    logger.warning(
+                        f"Rejected mismatched custom_background archive path in backup: {uploaded_archive_path!r}"
+                    )
+                elif zf is not None and expected_entry in set(zf.namelist()):
+                    try:
+                        with zf.open(expected_entry) as bg_src:
+                            raw_bytes = bg_src.read(MAX_WALLPAPER_BYTES + 1)
+                        if len(raw_bytes) > MAX_WALLPAPER_BYTES:
+                            raise ValueError("Custom background in backup exceeds size limit")
+                        restored_name = validate_and_import_background_bytes(
+                            raw_bytes,
+                            uploaded_filename,
+                            expected_sha256=uploaded_sha256,
+                        )
+                        custom_bg_file_restored = True
+                    except Exception as exc:
+                        logger.warning(f"Rejected invalid custom background in backup ({expected_entry}): {exc}")
+                else:
+                    logger.warning(f"Custom background file missing from backup archive: {expected_entry}")
+
+            if restored_name:
+                bg["uploaded_filename"] = restored_name
                 bg["media_id"] = None
+            else:
+                bg["uploaded_filename"] = None
+
+        if not custom_bg_file_restored:
+            bg["uploaded_filename"] = None
+            if media_hash:
+                media_record = db.query(Media).filter(Media.hash == media_hash).first()
+                if media_record:
+                    bg["media_id"] = media_record.id
+                else:
+                    bg["media_id"] = None
+
+        bg = sanitize_custom_background_dict(bg)
+        if bg.get("enabled") and not bg.get("media_id") and not bg.get("uploaded_filename"):
+            bg["enabled"] = False
         safe_settings["custom_background"] = bg
 
     if safe_settings:
         settings.save_settings(safe_settings)
-        return {"imported": True, "keys": list(safe_settings.keys())}
+        if has_custom_bg:
+            cleanup_orphaned_custom_backgrounds(
+                active_filename=safe_settings["custom_background"].get("uploaded_filename"),
+                max_age_seconds=0,
+            )
+        return {
+            "imported": True,
+            "keys": list(safe_settings.keys()),
+            "custom_background_file_restored": custom_bg_file_restored,
+        }
 
     return {"imported": False}

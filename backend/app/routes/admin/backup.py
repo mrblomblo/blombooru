@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import tempfile
@@ -15,7 +16,10 @@ from ...database import get_db
 from ...models import (Album, BooruConfig, Media, Tag, TagImplication, User,
                       blombooru_album_hierarchy, blombooru_album_media)
 from ...services import near_duplicates
+from ...services.custom_background import (get_background_file_path,
+                                           sanitize_custom_background_dict)
 from ...utils.backup import (generate_tags_csv_stream,
+                             get_custom_background_files_generator,
                              get_custom_theme_files_generator,
                              get_media_files_generator, import_full_backup,
                              stream_zip_generator)
@@ -245,10 +249,25 @@ async def backup_full_db(
     app_settings_export.pop("shared_tags", None)
     app_settings_export.pop("first_run", None)
 
-    # Attach media_hash for custom_background if set
+    # Attach media_hash or uploaded wallpaper metadata for custom_background if set
     if "custom_background" in app_settings_export and isinstance(app_settings_export["custom_background"], dict):
-        bg = dict(app_settings_export["custom_background"])
-        if bg.get("media_id"):
+        bg = sanitize_custom_background_dict(app_settings_export["custom_background"])
+        uploaded_fname = bg.get("uploaded_filename")
+        if uploaded_fname:
+            bg_path = get_background_file_path(uploaded_fname)
+            if bg_path is not None:
+                h = hashlib.sha256()
+                with open(bg_path, "rb") as bg_f:
+                    while chunk := bg_f.read(64 * 1024):
+                        h.update(chunk)
+                bg["uploaded_sha256"] = h.hexdigest()
+                bg["uploaded_archive_path"] = f"custom_backgrounds/{bg_path.name}"
+                bg["media_id"] = None
+            else:
+                bg["uploaded_filename"] = None
+                if not bg.get("media_id"):
+                    bg["enabled"] = False
+        elif bg.get("media_id"):
             bg_media = db.query(Media).filter(Media.id == bg["media_id"]).first()
             if bg_media:
                 bg["media_hash"] = bg_media.hash
@@ -309,6 +328,11 @@ async def backup_full_db(
                 theme_files_gen = get_custom_theme_files_generator()
                 for theme_item in theme_files_gen:
                     yield theme_item
+
+                logger.debug("Yielding custom background file to ZIP stream...")
+                bg_files_gen = get_custom_background_files_generator()
+                for bg_item in bg_files_gen:
+                    yield bg_item
                 
                 logger.debug("Yielding media files to ZIP stream...")
                 media_gen = get_media_files_generator()
