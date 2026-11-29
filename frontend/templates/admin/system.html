@@ -293,7 +293,7 @@
                     <!-- Media preview and selection -->
                     <div class="flex items-center gap-4">
                         <div id="custom-bg-preview"
-                            class="w-16 h-16 border bg flex items-center justify-center overflow-hidden flex-shrink-0">
+                            class="w-16 h-16 border bg flex items-center justify-center overflow-hidden flex-shrink-0 transition-colors">
                             <span id="custom-bg-preview-text" class="text-xs text-secondary text-center px-1">
                                 {{ t('admin.settings.custom_background.no_media_selected') }}
                             </span>
@@ -305,6 +305,13 @@
                                 class="btn-primary px-3 py-1.5 text-xs cursor-pointer">
                                 {{ t('admin.settings.custom_background.select_media') }}
                             </button>
+                            <button type="button" id="custom-bg-upload-btn"
+                                class="btn-dark px-3 py-1.5 text-xs cursor-pointer">
+                                {{ t('nav.upload') }}
+                            </button>
+                            <input type="file" id="custom-bg-upload-input" name="custom_background_file" class="sr-only"
+                                accept="image/jpeg,image/png,image/webp,image/gif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.avif,.bmp,.tif,.tiff,.heic,.heif,.jxl"
+                                aria-label="{{ t('nav.upload') }}">
                             <button type="button" id="custom-bg-remove-btn"
                                 class="btn-danger px-3 py-1.5 text-xs cursor-pointer" style="display: none;">
                                 {{ t('admin.settings.custom_background.remove_media') }}
@@ -1073,8 +1080,8 @@
                     <button id="btn-update-now" style="display: none;" class="btn-primary cursor-pointer">
                         {{ t('admin.update.update_now') }}
                     </button>
-                    <a id="btn-view-release" href="#" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" style="display: none;"
-                        class="btn-dark cursor-pointer">
+                    <a id="btn-view-release" href="#" target="_blank" rel="noopener noreferrer"
+                        referrerpolicy="no-referrer" style="display: none;" class="btn-dark cursor-pointer">
                         {{ t('admin.update.view_release') }}
                     </a>
                     <button id="btn-view-changelog" style="display: none;" class="btn-dark cursor-pointer">

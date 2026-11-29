@@ -29,29 +29,93 @@ Object.assign(AdminSystem.prototype, {
         this._bgPicker.open();
     },
 
-    _setBgMediaId(id) {
-        this._customBgMediaId = id;
+    _revokePendingBgUrl() {
+        if (this._pendingBgObjectUrl) {
+            URL.revokeObjectURL(this._pendingBgObjectUrl);
+            this._pendingBgObjectUrl = null;
+        }
+        this._pendingBgFile = null;
+    },
+
+    _updateBgControls(previewSrc, { isPost = false, isUploaded = false } = {}) {
         const previewImg = document.getElementById('custom-bg-preview-img');
         const previewText = document.getElementById('custom-bg-preview-text');
         const removeBtn = document.getElementById('custom-bg-remove-btn');
         const selectBtn = document.getElementById('custom-bg-select-btn');
+        const hasAny = isPost || isUploaded;
 
-        if (id) {
-            if (previewImg) {
-                previewImg.src = `/api/media/${id}/thumbnail`;
+        if (previewImg) {
+            if (previewSrc) {
+                previewImg.onerror = () => {
+                    previewImg.style.display = 'none';
+                    if (previewText) previewText.style.display = '';
+                };
+                previewImg.src = previewSrc;
                 previewImg.style.display = '';
+            } else {
+                previewImg.onerror = null;
+                previewImg.src = '';
+                previewImg.style.display = 'none';
             }
-            if (previewText) previewText.style.display = 'none';
-            if (removeBtn) removeBtn.style.display = '';
-            if (selectBtn) selectBtn.textContent = window.i18n.t('admin.settings.custom_background.change_media');
-        } else {
-            if (previewImg) { previewImg.src = ''; previewImg.style.display = 'none'; }
-            if (previewText) previewText.style.display = '';
-            if (removeBtn) removeBtn.style.display = 'none';
-            if (selectBtn) selectBtn.textContent = window.i18n.t('admin.settings.custom_background.select_media');
+        }
+        if (previewText) previewText.style.display = previewSrc ? 'none' : '';
+        if (removeBtn) removeBtn.style.display = hasAny ? '' : 'none';
+        if (selectBtn) {
+            selectBtn.textContent = window.i18n.t(
+                isPost ? 'admin.settings.custom_background.change_media' : 'admin.settings.custom_background.select_media'
+            );
         }
 
         this._applyBgPreview();
+    },
+
+    _setBgMediaId(id) {
+        this._revokePendingBgUrl();
+        this._customBgUploadedFilename = null;
+        this._customBgMediaId = id || null;
+        this._updateBgControls(id ? `/api/media/${id}/thumbnail` : null, { isPost: Boolean(id) });
+    },
+
+    _setBgUploadedFilename(filename) {
+        this._revokePendingBgUrl();
+        this._customBgMediaId = null;
+        this._customBgUploadedFilename = filename || null;
+        const src = filename ? `/api/admin/custom-background/file?v=${encodeURIComponent(filename)}` : null;
+        this._updateBgControls(src, { isUploaded: Boolean(filename) });
+    },
+
+    _selectPendingBgFile(file) {
+        if (!file || file.size <= 0) return;
+        if (file.size > 25 * 1024 * 1024) {
+            app.showNotification(window.i18n.t('admin.settings.custom_background.error_too_large', { limit: 25 }), 'error');
+            return;
+        }
+        if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || '')) {
+            app.showNotification(window.i18n.t('admin.settings.custom_background.error_svg_blocked'), 'error');
+            return;
+        }
+        this._revokePendingBgUrl();
+        this._customBgMediaId = null;
+        this._customBgUploadedFilename = null;
+        this._pendingBgFile = file;
+        this._pendingBgObjectUrl = URL.createObjectURL(file);
+        this._updateBgControls(this._pendingBgObjectUrl, { isUploaded: true });
+    },
+
+    _clearBgSelection() {
+        this._revokePendingBgUrl();
+        this._customBgMediaId = null;
+        this._customBgUploadedFilename = null;
+        this._updateBgControls(null);
+    },
+
+    _getBgPreviewUrl() {
+        if (this._pendingBgObjectUrl) return this._pendingBgObjectUrl;
+        if (this._customBgUploadedFilename) {
+            return `/api/admin/custom-background/file?v=${encodeURIComponent(this._customBgUploadedFilename)}`;
+        }
+        if (this._customBgMediaId) return `/api/media/${this._customBgMediaId}/file`;
+        return null;
     },
 
     _applyBgPreview() {
@@ -62,7 +126,8 @@ Object.assign(AdminSystem.prototype, {
 
         if (!this._settingsLoaded) return;
 
-        if (!enabled || !this._customBgMediaId) {
+        const bgUrl = this._getBgPreviewUrl();
+        if (!enabled || !bgUrl) {
             if (el) el.style.display = 'none';
             return;
         }
@@ -107,7 +172,7 @@ Object.assign(AdminSystem.prototype, {
         div.style.top = `${posY * (1.0 - invZ)}%`;
         div.style.zIndex = '-1';
         div.style.pointerEvents = 'none';
-        div.style.backgroundImage = `url('/api/media/${this._customBgMediaId}/file')`;
+        div.style.backgroundImage = `url('${bgUrl}')`;
         div.style.backgroundSize = bgSize;
         div.style.backgroundPosition = `${posX}% ${posY}%`;
         div.style.backgroundRepeat = bgRepeat;
@@ -119,38 +184,65 @@ Object.assign(AdminSystem.prototype, {
 
     async saveCustomBackground() {
         const bgEnabled = document.getElementById('custom-bg-enabled');
+        const submitBtn = document.querySelector('#custom-bg-form button[type="submit"]');
         const isChecked = bgEnabled ? bgEnabled.checked : false;
 
-        if (isChecked && !this._customBgMediaId) {
+        if (isChecked && !this._customBgMediaId && !this._customBgUploadedFilename && !this._pendingBgFile) {
             if (bgEnabled) bgEnabled.checked = false;
             const bgOptions = document.getElementById('custom-bg-options');
             if (bgOptions) bgOptions.style.display = 'none';
             this._applyBgPreview();
         }
 
-        const bgSettings = {
-            enabled: document.getElementById('custom-bg-enabled')?.checked || false,
-            media_id: this._customBgMediaId || null,
-            blur: parseInt(document.getElementById('custom-bg-blur')?.value || '0'),
-            brightness: parseInt(document.getElementById('custom-bg-brightness')?.value || '100'),
-            saturation: parseInt(document.getElementById('custom-bg-saturation')?.value || '100'),
-            contrast: parseInt(document.getElementById('custom-bg-contrast')?.value || '100'),
-            zoom: parseInt(document.getElementById('custom-bg-zoom')?.value || '100'),
-            size: this.customBgSizeSelect ? this.customBgSizeSelect.getValue() : 'cover',
-            position_x: parseInt(document.getElementById('custom-bg-position-x')?.value || '50'),
-            position_y: parseInt(document.getElementById('custom-bg-position-y')?.value || '50'),
-            opacity: parseInt(document.getElementById('custom-bg-opacity')?.value || '30')
-        };
-
+        if (submitBtn) submitBtn.disabled = true;
         try {
+            let uploadedFilename = this._customBgUploadedFilename || null;
+
+            if (this._pendingBgFile) {
+                const formData = new FormData();
+                formData.append('file', this._pendingBgFile);
+                const res = await fetch('/api/admin/custom-background/upload', {
+                    method: 'POST',
+                    body: formData,
+                    credentials: 'include',
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({ detail: 'Upload failed' }));
+                    throw new Error(err.detail || 'Upload failed');
+                }
+                const data = await res.json();
+                uploadedFilename = data.filename;
+            }
+
+            const bgSettings = {
+                enabled: document.getElementById('custom-bg-enabled')?.checked || false,
+                media_id: uploadedFilename ? null : (this._customBgMediaId || null),
+                uploaded_filename: uploadedFilename,
+                blur: parseInt(document.getElementById('custom-bg-blur')?.value || '0'),
+                brightness: parseInt(document.getElementById('custom-bg-brightness')?.value || '100'),
+                saturation: parseInt(document.getElementById('custom-bg-saturation')?.value || '100'),
+                contrast: parseInt(document.getElementById('custom-bg-contrast')?.value || '100'),
+                zoom: parseInt(document.getElementById('custom-bg-zoom')?.value || '100'),
+                size: this.customBgSizeSelect ? this.customBgSizeSelect.getValue() : 'cover',
+                position_x: parseInt(document.getElementById('custom-bg-position-x')?.value || '50'),
+                position_y: parseInt(document.getElementById('custom-bg-position-y')?.value || '50'),
+                opacity: parseInt(document.getElementById('custom-bg-opacity')?.value || '30')
+            };
+
             await app.apiCall('/api/admin/settings', {
                 method: 'PATCH',
                 body: JSON.stringify({ custom_background: bgSettings })
             });
 
+            if (uploadedFilename) {
+                this._setBgUploadedFilename(uploadedFilename);
+            }
+
             app.showNotification(window.i18n.t('notifications.admin.theming_saved') || window.i18n.t('notifications.admin.settings_updated'), 'success');
         } catch (error) {
             app.showNotification(error.message, 'error', window.i18n.t('notifications.admin.error_saving_settings'));
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
         }
     },
 

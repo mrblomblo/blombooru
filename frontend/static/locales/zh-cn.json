@@ -328,6 +328,8 @@
                 "description": "",
                 "select_media": "",
                 "change_media": "",
+                "error_too_large": "",
+                "error_svg_blocked": "",
                 "remove_media": "",
                 "no_media_selected": "",
                 "media_id": "",

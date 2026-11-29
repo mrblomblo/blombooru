@@ -328,6 +328,8 @@
                 "description": "Välj media att använda som bakgrund, eller inaktivera för att använda standardbakgrunden",
                 "select_media": "Välj Media",
                 "change_media": "Byt Media",
+                "error_too_large": "Bilden överskrider storleksgränsen på {limit} MB.",
+                "error_svg_blocked": "SVG-filer är inte tillåtna av säkerhetsskäl.",
                 "remove_media": "Ta Bort",
                 "no_media_selected": "Ingen media vald",
                 "media_id": "Media ID",

@@ -328,6 +328,8 @@
                 "description": "Выберите медиафайл для использования в качестве фона, или оставьте фон по умолчанию.",
                 "select_media": "Выбрать медиафайл",
                 "change_media": "Изменить",
+                "error_too_large": "",
+                "error_svg_blocked": "",
                 "remove_media": "Удалить",
                 "no_media_selected": "Не выбран",
                 "media_id": "ID медиафайла",

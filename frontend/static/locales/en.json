@@ -328,6 +328,8 @@
                 "description": "Select media to use as a custom background, or leave disabled to use default background",
                 "select_media": "Select Media",
                 "change_media": "Change Media",
+                "error_too_large": "Image exceeds the {limit} MB size limit.",
+                "error_svg_blocked": "SVG files are not allowed for security reasons.",
                 "remove_media": "Remove",
                 "no_media_selected": "No media selected",
                 "media_id": "Media ID",

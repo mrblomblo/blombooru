@@ -65,6 +65,9 @@ class AdminSystem {
 
         // Custom background
         this._customBgMediaId = null;
+        this._customBgUploadedFilename = null;
+        this._pendingBgFile = null;
+        this._pendingBgObjectUrl = null;
         this._settingsLoaded = false;
 
         const customBgSizeElement = document.getElementById('custom-bg-size');
@@ -173,10 +176,35 @@ class AdminSystem {
             selectBtn.addEventListener('click', () => this._openBgMediaPicker());
         }
 
-        // Remove media button
+        // Upload standalone wallpaper button & input
+        const uploadBtn = document.getElementById('custom-bg-upload-btn');
+        const uploadInput = document.getElementById('custom-bg-upload-input');
+        if (uploadBtn && uploadInput) {
+            uploadBtn.addEventListener('click', () => uploadInput.click());
+            uploadInput.addEventListener('change', (e) => {
+                const file = e.target.files?.[0];
+                if (file) this._selectPendingBgFile(file);
+                e.target.value = '';
+            });
+        }
+
+        // Drag-and-drop onto preview tile
+        const bgPreview = document.getElementById('custom-bg-preview');
+        if (bgPreview) {
+            bgPreview.addEventListener('dragover', (e) => { e.preventDefault(); bgPreview.classList.add('border-primary'); });
+            bgPreview.addEventListener('dragleave', () => bgPreview.classList.remove('border-primary'));
+            bgPreview.addEventListener('drop', (e) => {
+                e.preventDefault();
+                bgPreview.classList.remove('border-primary');
+                const file = e.dataTransfer?.files?.[0];
+                if (file) this._selectPendingBgFile(file);
+            });
+        }
+
+        // Remove button
         const removeBtn = document.getElementById('custom-bg-remove-btn');
         if (removeBtn) {
-            removeBtn.addEventListener('click', () => this._setBgMediaId(null));
+            removeBtn.addEventListener('click', () => this._clearBgSelection());
         }
 
         // Similarity weights input constraints
@@ -412,8 +440,12 @@ class AdminSystem {
                     if (opts) opts.style.display = bg.enabled ? '' : 'none';
                 }
 
-                if (bg.media_id) {
+                if (bg.uploaded_filename) {
+                    this._setBgUploadedFilename(bg.uploaded_filename);
+                } else if (bg.media_id) {
                     this._setBgMediaId(bg.media_id);
+                } else {
+                    this._clearBgSelection();
                 }
 
                 if (this.customBgSizeSelect && bg.size) {
