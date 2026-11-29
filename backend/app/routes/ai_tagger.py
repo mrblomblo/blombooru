@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 import numpy as np
 from PIL import Image
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..auth import require_admin_mode
 from ..config import settings
@@ -21,6 +21,7 @@ from ..models import Media, User
 from ..services.wd_tagger import (
     DownloadCancelledException,
     WDTagger,
+    ai_tagger_job_manager,
     clamp_model_config,
     clamp_multi_frame_consistency,
     clamp_multi_frame_max_frames,
@@ -59,6 +60,10 @@ async def run_with_heartbeat(awaitable, interval: float = SSE_HEARTBEAT_INTERVAL
 
 def shutdown_tagger_resources():
     """Cleanup tagger resources on application shutdown."""
+    try:
+        ai_tagger_job_manager.shutdown()
+    except Exception:
+        pass
     _inference_executor.shutdown(wait=False)
     try:
         from ..services.wd_tagger import cleanup_orphaned_model_temp_files, get_wd_tagger
@@ -606,6 +611,12 @@ async def delete_model(
     if not WDTagger.is_valid_model(model_name):
         raise HTTPException(status_code=400, detail=f"Unknown model: {model_name}")
 
+    if ai_tagger_job_manager.is_model_in_use(model_name):
+        raise HTTPException(
+            status_code=409,
+            detail="admin.ai_tagger.error_model_in_use_by_job",
+        )
+
     if is_custom_model_id(model_name):
         try:
             tagger = get_wd_tagger()
@@ -1005,9 +1016,15 @@ async def predict_tags_stream(
             yield f"data: {json.dumps({'complete': True, 'total': 0})}\n\n"
         return StreamingResponse(empty_stream(), media_type="text/event-stream")
     
-    # Fetch media records
-    media_records = db.query(Media).filter(Media.id.in_(batch_request.media_ids)).all()
-    media_map = {m.id: m for m in media_records}
+    # Fetch media records in chunks to handle very large selections
+    media_map = {}
+    existing_tags_map = {}
+    for i in range(0, len(batch_request.media_ids), 500):
+        chunk = batch_request.media_ids[i:i + 500]
+        records = db.query(Media).options(selectinload(Media.tags)).filter(Media.id.in_(chunk)).all()
+        for m in records:
+            media_map[m.id] = m
+            existing_tags_map[m.id] = {t.name.lower() for t in (m.tags or []) if t.name}
     
     # Build file info
     file_info = []
@@ -1026,13 +1043,27 @@ async def predict_tags_stream(
             file_info.append((media_id, path_str, media.duration))
         else:
             failed_ids.append(media_id)
+
+    settings_snapshot = ai_tagger_job_manager.build_settings_snapshot(
+        model_name=batch_request.model_name,
+        general_threshold=batch_request.general_threshold,
+        character_threshold=batch_request.character_threshold,
+        hide_rating_tags=batch_request.hide_rating_tags,
+        character_tags_first=batch_request.character_tags_first,
+    )
+    stream_session = ai_tagger_job_manager.register_foreground_stream(
+        batch_request.media_ids,
+        settings_snapshot,
+    )
     
     async def generate():
-        # Flush headers immediately
+        # Flush headers immediately and announce stream session for background handoff
         yield SSE_HEARTBEAT
+        yield f"data: {json.dumps({'type': 'session', 'stream_id': stream_session.stream_id})}\n\n"
 
         # Send failed items first
         for media_id in failed_ids:
+            stream_session.record_error(media_id, "File not found")
             event = {
                 "type": "error",
                 "media_id": media_id,
@@ -1042,6 +1073,7 @@ async def predict_tags_stream(
             await asyncio.sleep(0)
         
         if not file_info:
+            ai_tagger_job_manager.unregister_foreground_stream(stream_session.stream_id)
             yield f"data: {json.dumps({'type': 'complete', 'total': 0})}\n\n"
             return
         
@@ -1064,9 +1096,10 @@ async def predict_tags_stream(
         try:
             tagger = get_wd_tagger()
             loop = asyncio.get_event_loop()
+            is_stopped = lambda: disconnect_event.is_set() or stream_session.promoted_event.is_set()
             
             def load_model():
-                tagger.ensure_loaded(batch_request.model_name, is_cancelled=lambda: disconnect_event.is_set())
+                tagger.ensure_loaded(batch_request.model_name, is_cancelled=is_stopped)
             
             async for finished, value in run_with_heartbeat(
                 loop.run_in_executor(_inference_executor, load_model)
@@ -1080,14 +1113,13 @@ async def predict_tags_stream(
             blacklisted_categories = settings.WD_TAGGER_SETTINGS.get("blacklisted_categories", [])
             multi_frame = get_multi_frame_settings()
             cfg = tagger._resolve_loaded_config()
-            is_cancelled = disconnect_event.is_set
 
             max_stream_batch = tagger.get_optimal_batch_size(batch_request.model_name)
             target_size = 1
 
             units = [
                 {"media_id": media_id, "path": fp, "duration": duration, "future": None,
-                 "frames_total": 0, "scores": []}
+                 "timestamps": None, "frames_total": 0, "scores": []}
                 for media_id, fp, duration in file_info
             ]
             prefetch = max(1, getattr(tagger, "_num_preprocess_workers", 2))
@@ -1099,8 +1131,8 @@ async def predict_tags_stream(
                 nonlocal next_submit
                 while next_submit < total and next_submit < next_collect + prefetch:
                     unit = units[next_submit]
-                    unit["future"] = tagger.submit_prepare_frames(
-                        unit["path"], cfg, multi_frame, is_cancelled, unit["duration"],
+                    unit["future"] = tagger.submit_prepare_frames_with_timestamps(
+                        unit["path"], cfg, multi_frame, is_stopped, unit["duration"],
                     )
                     next_submit += 1
 
@@ -1117,6 +1149,9 @@ async def predict_tags_stream(
                     tags, db, blacklisted_tags, blacklisted_categories
                 )
                 unit["scores"] = []
+                cur_tags = existing_tags_map.get(unit["media_id"], set())
+                has_new = any((t.get("name") or "").replace(" ", "_").lower() not in cur_tags for t in final_tags)
+                stream_session.record_result(unit["media_id"], final_tags, has_new_tags=has_new)
                 return f"data: {json.dumps({'type': 'result', 'media_id': unit['media_id'], 'tags': final_tags, 'progress': processed, 'total': total})}\n\n"
 
             def frame_progress_event(unit):
@@ -1125,7 +1160,7 @@ async def predict_tags_stream(
             submit_next()
 
             while True:
-                if disconnect_event.is_set() or await request.is_disconnected():
+                if is_stopped() or await request.is_disconnected():
                     disconnect_event.set()
                     cancel_pending()
                     return
@@ -1135,16 +1170,18 @@ async def predict_tags_stream(
                     unit_index = next_collect
                     unit = units[unit_index]
                     prepared = None
+                    timestamps = None
                     async for finished, value in run_with_heartbeat(asyncio.wrap_future(unit["future"])):
                         if finished:
-                            _, prepared = value
+                            _, prepared, timestamps = value
                         else:
                             yield value
                     unit["future"] = None
+                    unit["timestamps"] = timestamps
                     next_collect += 1
                     submit_next()
 
-                    if disconnect_event.is_set():
+                    if is_stopped():
                         cancel_pending()
                         return
 
@@ -1154,6 +1191,8 @@ async def predict_tags_stream(
                         continue
 
                     unit["frames_total"] = len(prepared)
+                    if timestamps and len(timestamps) > 1:
+                        stream_session.update_frame_checkpoint(unit["media_id"], timestamps, unit["scores"])
                     for frame in prepared:
                         frame_queue.append((unit_index, frame))
                     if len(prepared) > 1:
@@ -1167,7 +1206,7 @@ async def predict_tags_stream(
                 batch_frames = [frame for _, frame in batch_items]
 
                 def do_infer():
-                    return tagger.infer_frame_batch(batch_frames, config=cfg)
+                    return tagger.infer_frame_batch(batch_frames, config=cfg, model_name=batch_request.model_name)
 
                 probs = None
                 async for finished, value in run_with_heartbeat(
@@ -1178,7 +1217,7 @@ async def predict_tags_stream(
                     else:
                         yield value
 
-                if disconnect_event.is_set() or await request.is_disconnected():
+                if is_stopped() or await request.is_disconnected():
                     disconnect_event.set()
                     cancel_pending()
                     return
@@ -1192,6 +1231,7 @@ async def predict_tags_stream(
                 for unit_index in touched:
                     unit = units[unit_index]
                     if unit["frames_total"] > 1:
+                        stream_session.update_frame_checkpoint(unit["media_id"], unit["timestamps"], unit["scores"])
                         yield frame_progress_event(unit)
                     if len(unit["scores"]) >= unit["frames_total"]:
                         tags = tagger.aggregate_scores(
@@ -1208,17 +1248,18 @@ async def predict_tags_stream(
                 target_size = tagger.next_batch_size(target_size, max_stream_batch)
             
             # Completion event
-            if not disconnect_event.is_set():
+            if not is_stopped():
                 yield f"data: {json.dumps({'type': 'complete', 'total': processed})}\n\n"
             
         except (asyncio.CancelledError, GeneratorExit):
             disconnect_event.set()
             return
         except Exception as e:
-            if not disconnect_event.is_set():
+            if not disconnect_event.is_set() and not stream_session.promoted_event.is_set():
                 yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
         finally:
             disconnect_event.set()
+            ai_tagger_job_manager.unregister_foreground_stream(stream_session.stream_id)
             if cancel_pending is not None:
                 cancel_pending()
             if disconnect_task and not disconnect_task.done():

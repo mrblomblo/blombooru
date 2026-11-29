@@ -50,7 +50,7 @@ from .auth_middleware import AuthMiddleware
 from .config import APP_VERSION, settings
 from .database import get_db, init_db, init_engine
 from .models import Media, Album, blombooru_album_hierarchy, blombooru_album_media
-from .routes import (acknowledgements, admin, ai_tagger, albums, booru_config, booru_import,
+from .routes import (acknowledgements, admin, ai_tagger, ai_tagger_jobs, albums, booru_config, booru_import,
                      changelog, danbooru, media, search, sharing, system,
                      tag_implications, tags, instance_info, uploads, url_import)
 from .translations import language_registry, translation_helper
@@ -161,6 +161,13 @@ async def lifespan(app: FastAPI):
                 await asyncio.to_thread(similarity_index.rebuild_from_session_factory, SessionLocal)
             except Exception as e:
                 logger.error(f"Initial similarity index build error: {e}")
+
+            # Recover persisted AI tagger background jobs
+            try:
+                from .services.wd_tagger import ai_tagger_job_manager
+                ai_tagger_job_manager.initialize_on_startup()
+            except Exception as e:
+                logger.error(f"AI tagger jobs startup recovery error: {e}")
 
             logger.info("Blombooru started successfully")
         except Exception as e:
@@ -325,6 +332,7 @@ app.include_router(search.router)
 app.include_router(sharing.router)
 app.include_router(albums.router)
 app.include_router(ai_tagger.router)
+app.include_router(ai_tagger_jobs.router)
 app.include_router(danbooru.router)
 app.include_router(system.router)
 app.include_router(booru_import.router)
