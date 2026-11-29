@@ -682,6 +682,37 @@
             </div>
         </div>
 
+        <!-- Multi-frame tagging for videos and animated images -->
+        <div class="bg p-4 border mb-4">
+            <h3 class="text-sm font-bold mb-1">{{ t('admin.ai_tagger.multi_frame_title') }}</h3>
+            <p class="text-xs text-secondary mb-3">{{ t('admin.ai_tagger.multi_frame_description') }}</p>
+            <label class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" id="wd-multi-frame-enabled" class="w-4 h-4 accent-primary">
+                <span class="text-xs font-bold">{{ t('admin.ai_tagger.multi_frame_enable') }}</span>
+            </label>
+            <p class="text-xs text-secondary opacity-70 ml-6 mt-1 mb-4">{{ t('admin.ai_tagger.multi_frame_enable_hint') }}</p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-bold mb-2" for="wd-multi-frame-max-frames">
+                        {{ t('admin.ai_tagger.multi_frame_max_frames') }}
+                    </label>
+                    <input type="number" id="wd-multi-frame-max-frames"
+                        class="w-full bg px-3 py-2 border text-xs focus:outline-none hover:border-primary transition-colors focus:border-primary"
+                        min="1" max="32" step="1">
+                    <p class="text-xs text-secondary mt-1">{{ t('admin.ai_tagger.multi_frame_max_frames_hint') }}</p>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold mb-2" for="wd-multi-frame-consistency">
+                        {{ t('admin.ai_tagger.multi_frame_consistency') }}
+                    </label>
+                    <input type="number" id="wd-multi-frame-consistency"
+                        class="w-full bg px-3 py-2 border text-xs focus:outline-none hover:border-primary transition-colors focus:border-primary"
+                        min="1" max="100" step="1">
+                    <p class="text-xs text-secondary mt-1">{{ t('admin.ai_tagger.multi_frame_consistency_hint') }}</p>
+                </div>
+            </div>
+        </div>
+
         <!-- Advanced Model Configuration & Custom ONNX Model Upload -->
         <details id="wd-advanced-details" class="group border bg mb-4">
             <summary

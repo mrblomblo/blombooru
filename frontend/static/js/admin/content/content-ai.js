@@ -194,14 +194,30 @@
                 inferenceConfig[key] = this.wdParamSelects?.[key] ? this.wdParamSelects[key].getValue() : baseCfg[key];
             }
 
+            const multiFrameEnabledEl = document.getElementById('wd-multi-frame-enabled');
+            const multiFrameMaxEl = document.getElementById('wd-multi-frame-max-frames');
+            const multiFrameConsistencyEl = document.getElementById('wd-multi-frame-consistency');
+
             return {
                 model_name: modelName,
                 general_threshold: clampNumber(generalEl ? generalEl.value : '', { min: 0.0, max: 1.0, fallback: 0.35 }),
                 character_threshold: clampNumber(charEl ? charEl.value : '', { min: 0.0, max: 1.0, fallback: 0.85 }),
                 blacklisted_tags: blacklistedTags,
                 blacklisted_categories: blacklistedCategories,
-                inference_config: inferenceConfig
+                inference_config: inferenceConfig,
+                multi_frame_enabled: multiFrameEnabledEl ? multiFrameEnabledEl.checked : true,
+                multi_frame_max_frames: Math.round(clampNumber(multiFrameMaxEl ? multiFrameMaxEl.value : '', { min: 1, max: 32, fallback: 12 })),
+                multi_frame_consistency: Math.round(clampNumber(multiFrameConsistencyEl ? multiFrameConsistencyEl.value : '', { min: 1, max: 100, fallback: 30 }))
             };
+        },
+
+        populateMultiFrameSettings(data) {
+            const enabledEl = document.getElementById('wd-multi-frame-enabled');
+            if (enabledEl && data.multi_frame_enabled != null) enabledEl.checked = Boolean(data.multi_frame_enabled);
+            const maxEl = document.getElementById('wd-multi-frame-max-frames');
+            if (maxEl && data.multi_frame_max_frames != null) maxEl.value = data.multi_frame_max_frames;
+            const consistencyEl = document.getElementById('wd-multi-frame-consistency');
+            if (consistencyEl && data.multi_frame_consistency != null) consistencyEl.value = data.multi_frame_consistency;
         },
 
         async loadAITaggerSettings() {
@@ -217,6 +233,8 @@
 
                 const charEl = document.getElementById('wd-character-threshold');
                 if (charEl && data.character_threshold != null) charEl.value = data.character_threshold;
+
+                this.populateMultiFrameSettings(data);
 
                 const blacklistEl = document.getElementById('wd-blacklisted-tags');
                 if (blacklistEl && data.blacklisted_tags) {
@@ -839,6 +857,7 @@
                 if (generalEl && savedData.general_threshold != null) generalEl.value = savedData.general_threshold;
                 const charEl = document.getElementById('wd-character-threshold');
                 if (charEl && savedData.character_threshold != null) charEl.value = savedData.character_threshold;
+                this.populateMultiFrameSettings(savedData);
 
                 app.showNotification(window.i18n.t('admin.ai_tagger.settings_saved'), 'success');
             } catch (e) {
