@@ -339,7 +339,10 @@ class Settings:
             "model_name": "wd-eva02-large-tagger-v3",
             "blacklisted_tags": [],
             "blacklisted_categories": [],
-            "model_settings": {}
+            "model_settings": {},
+            "multi_frame_enabled": True,
+            "multi_frame_max_frames": 12,
+            "multi_frame_consistency": 30,
         }
         saved = self.file_settings.get("wd_tagger") or self.settings.get("wd_tagger", {})
         merged = {**defaults, **(saved if isinstance(saved, dict) else {})}
