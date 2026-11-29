@@ -32,6 +32,8 @@ from .preprocessing import (
     extract_video_frame,
     prepare_image,
 )
+from .frame_sampler import sample_file_frames, shutdown_frame_sampler
+from .multiframe import MultiFrameSettings, aggregate_frame_scores, get_multi_frame_settings
 from .registry import (
     AVAILABLE_MODELS,
     BUILTIN_MODEL_CONFIGS,
@@ -457,6 +459,79 @@ class WDTagger:
         )
         return probs
 
+    def _is_memory_error(self, exc: Exception) -> bool:
+        msg = str(exc).lower()
+        return "memory" in msg or "alloc" in msg
+
+    def infer_frame_batch(
+        self,
+        frames: List[np.ndarray],
+        config: Optional[ModelInferenceConfig] = None,
+    ) -> np.ndarray:
+        """Run inference on prepared frames, halving the batch on out-of-memory errors.
+
+        Returns probabilities with shape ``[len(frames), num_labels]``.
+        """
+        cfg = self._resolve_loaded_config(config)
+        batch = np.stack(frames, axis=0)
+        try:
+            return self._run_with_oom_retry(batch, config=cfg)
+        except Exception as e:
+            if not self._is_memory_error(e) or len(frames) <= 1:
+                raise
+            logger.warning(f"OOM at frame batch size {len(frames)}, halving and retrying...")
+            self._oom_encountered = True
+            mid = len(frames) // 2
+            first = self.infer_frame_batch(frames[:mid], config=cfg)
+            second = self.infer_frame_batch(frames[mid:], config=cfg)
+            return np.concatenate([first, second], axis=0)
+
+    def infer_frames(
+        self,
+        frames: List[np.ndarray],
+        config: Optional[ModelInferenceConfig] = None,
+        is_cancelled: Optional[Callable[[], bool]] = None,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> Optional[np.ndarray]:
+        """Run inference on many prepared frames in model-sized batches (``None`` if cancelled)."""
+        cfg = self._resolve_loaded_config(config)
+        total = len(frames)
+        if total == 0:
+            return np.empty((0, 0), dtype=np.float32)
+        step = 1 if getattr(self, "_fixed_batch_one", False) else max(1, int(cfg.batch_size))
+        outputs = []
+        done = 0
+        for start in range(0, total, step):
+            if is_cancelled and is_cancelled():
+                return None
+            chunk = frames[start:start + step]
+            outputs.append(self.infer_frame_batch(chunk, config=cfg))
+            done += len(chunk)
+            if progress_callback:
+                progress_callback(done, total)
+        return np.concatenate(outputs, axis=0)
+
+    def aggregate_scores(
+        self,
+        scores: np.ndarray,
+        general_threshold: float,
+        character_threshold: float,
+        hide_rating_tags: bool,
+        character_tags_first: bool,
+        multi_frame: Optional[MultiFrameSettings] = None,
+    ) -> List[Dict[str, Any]]:
+        """Turn per-frame scores (``[N, T]``) of one file into its final tag list."""
+        multi = multi_frame or get_multi_frame_settings()
+        return aggregate_frame_scores(
+            self._tag_data,
+            scores,
+            general_threshold,
+            character_threshold,
+            multi.consistency,
+            hide_rating_tags,
+            character_tags_first,
+        )
+
     def _process_chunk_oom_protected(
         self,
         file_paths: List[str],
@@ -470,32 +545,38 @@ class WDTagger:
         if is_cancelled and is_cancelled():
             return {}
         cfg = self._resolve_loaded_config(config)
+        multi = get_multi_frame_settings()
         try:
-            prepared = self._prepare_images_parallel(
+            prepared = self._prepare_frames_parallel(
                 file_paths,
                 is_cancelled=is_cancelled,
                 config=cfg,
+                multi_frame=multi,
             )
             if is_cancelled and is_cancelled():
                 return {}
-            valid_items = [(fp, img) for fp, img in prepared if img is not None]
-            failed_paths = [fp for fp, img in prepared if img is None]
+            valid_items = [(fp, frames) for fp, frames in prepared if frames]
+            failed_paths = [fp for fp, frames in prepared if not frames]
 
             results = {fp: [] for fp in failed_paths}
 
             if valid_items:
                 if is_cancelled and is_cancelled():
                     return {}
-                batch_images = np.stack([img for _, img in valid_items], axis=0)
+                flat_frames = [frame for _, frames in valid_items for frame in frames]
+                preds = self.infer_frames(flat_frames, config=cfg, is_cancelled=is_cancelled)
+                if preds is None:
+                    return {}
 
-                preds = self._run_with_oom_retry(batch_images, config=cfg)
-
-                for (fp, _), scores in zip(valid_items, preds):
-                    tags = self._extract_tags_from_scores(
-                        scores, general_threshold, character_threshold,
-                        hide_rating_tags, character_tags_first
+                offset = 0
+                for fp, frames in valid_items:
+                    item_scores = preds[offset:offset + len(frames)]
+                    offset += len(frames)
+                    results[fp] = self.aggregate_scores(
+                        item_scores, general_threshold, character_threshold,
+                        hide_rating_tags, character_tags_first,
+                        multi_frame=multi,
                     )
-                    results[fp] = tags
 
             return results
         except Exception as e:
@@ -711,32 +792,104 @@ class WDTagger:
             target_dtype=getattr(self, "_input_dtype", np.float32),
         )
 
+    def load_frames_from_path(
+        self,
+        file_path: str,
+        multi_frame: Optional[MultiFrameSettings] = None,
+        is_cancelled: Optional[Callable[[], bool]] = None,
+        max_frames: Optional[int] = None,
+        duration: Optional[float] = None,
+    ) -> List[Image.Image]:
+        """Decoded frames to tag for a file: one for still images, sampled frames for animated media."""
+        multi = multi_frame or get_multi_frame_settings()
+        limit = multi.effective_max_frames if max_frames is None else max(1, int(max_frames))
+        frames, _ = sample_file_frames(
+            file_path,
+            max_frames=limit,
+            dedup_max_distance=multi.dedup_max_distance,
+            is_cancelled=is_cancelled,
+            duration=duration,
+        )
+        return frames
+
+    def prepare_frames_from_path(
+        self,
+        file_path: str,
+        config: Optional[ModelInferenceConfig] = None,
+        multi_frame: Optional[MultiFrameSettings] = None,
+        is_cancelled: Optional[Callable[[], bool]] = None,
+        max_frames: Optional[int] = None,
+        duration: Optional[float] = None,
+    ) -> Tuple[str, Optional[List[np.ndarray]]]:
+        """Load and preprocess every frame to tag for a file (``None`` on failure)."""
+        frames: List[Image.Image] = []
+        try:
+            frames = self.load_frames_from_path(
+                file_path,
+                multi_frame=multi_frame,
+                is_cancelled=is_cancelled,
+                max_frames=max_frames,
+                duration=duration,
+            )
+            if not frames:
+                return (file_path, None)
+            prepared = [self._prepare_image(frame, config=config) for frame in frames]
+            return (file_path, prepared)
+        except Exception as e:
+            logger.debug(f"Failed to prepare frames for {file_path}: {e}")
+            return (file_path, None)
+        finally:
+            for frame in frames:
+                try:
+                    frame.close()
+                except Exception:
+                    pass
+
+    def submit_prepare_frames(
+        self,
+        file_path: str,
+        config: Optional[ModelInferenceConfig] = None,
+        multi_frame: Optional[MultiFrameSettings] = None,
+        is_cancelled: Optional[Callable[[], bool]] = None,
+        duration: Optional[float] = None,
+    ):
+        """Schedule :meth:`prepare_frames_from_path` on the preprocess pool and return its future."""
+        return self._preprocess_executor.submit(
+            self.prepare_frames_from_path, file_path, config, multi_frame, is_cancelled, None, duration,
+        )
+
     def _prepare_image_from_path(
         self,
         file_path: str,
         config: Optional[ModelInferenceConfig] = None,
     ) -> Tuple[str, Optional[np.ndarray]]:
-        """Load and prepare an image from file path."""
-        try:
-            from ...utils.format_registry import format_registry
-            ext = Path(file_path).suffix.lower()
+        """Load and prepare a single representative image (sampled frame for animated media)."""
+        _, prepared = self.prepare_frames_from_path(file_path, config=config, max_frames=1)
+        return (file_path, prepared[0] if prepared else None)
 
-            if ext == '.gif':
-                image = self._extract_gif_frame(file_path)
-            elif format_registry.is_video(file_path):
-                image = self._extract_video_frame(file_path)
-            else:
-                image = Image.open(file_path)
+    def _prepare_frames_parallel(
+        self,
+        file_paths: List[str],
+        is_cancelled: Optional[Callable[[], bool]] = None,
+        config: Optional[ModelInferenceConfig] = None,
+        multi_frame: Optional[MultiFrameSettings] = None,
+    ) -> List[Tuple[str, Optional[List[np.ndarray]]]]:
+        """Prepare the frames of multiple files in parallel, returned in input order."""
+        futures = {
+            self.submit_prepare_frames(fp, config, multi_frame, is_cancelled): fp
+            for fp in file_paths
+        }
 
-            prepared = self._prepare_image(image, config=config)
+        path_to_result = {}
+        for future in as_completed(futures):
+            if is_cancelled and is_cancelled():
+                for pending in futures:
+                    pending.cancel()
+                break
+            file_path, prepared = future.result()
+            path_to_result[file_path] = prepared
 
-            # Close image to free memory
-            if hasattr(image, 'close'):
-                image.close()
-
-            return (file_path, prepared)
-        except Exception:
-            return (file_path, None)
+        return [(fp, path_to_result.get(fp)) for fp in file_paths]
 
     def _prepare_images_parallel(
         self,
@@ -926,21 +1079,35 @@ class WDTagger:
         self.ensure_loaded(model_name)
         try:
             cfg = self._resolve_loaded_config(kwargs.get('config_override'))
-            _, prepared = self._prepare_image_from_path(file_path, config=cfg)
-            if prepared is None:
+            multi = get_multi_frame_settings()
+            is_cancelled = kwargs.get('is_cancelled')
+            _, prepared = self.prepare_frames_from_path(
+                file_path,
+                config=cfg,
+                multi_frame=multi,
+                is_cancelled=is_cancelled,
+                duration=kwargs.get('duration'),
+            )
+            if not prepared:
                 return []
 
-            batch = np.expand_dims(prepared, axis=0)
-            preds = self._run_with_oom_retry(batch, config=cfg)
+            preds = self.infer_frames(
+                prepared,
+                config=cfg,
+                is_cancelled=is_cancelled,
+                progress_callback=kwargs.get('progress_callback'),
+            )
+            if preds is None:
+                return []
 
-            results = self._extract_tags_from_scores(
-                preds[0],
+            return self.aggregate_scores(
+                preds,
                 kwargs.get('general_threshold', 0.35),
                 kwargs.get('character_threshold', 0.85),
                 kwargs.get('hide_rating_tags', True),
-                kwargs.get('character_tags_first', True)
+                kwargs.get('character_tags_first', True),
+                multi_frame=multi,
             )
-            return results
         finally:
             self._reset_idle_timer()
 
@@ -1093,6 +1260,7 @@ class WDTagger:
     def shutdown(self):
         """Clean up resources on application shutdown."""
         self.unload_model()
+        shutdown_frame_sampler()
         if hasattr(self, '_preprocess_executor'):
             self._preprocess_executor.shutdown(wait=False)
 

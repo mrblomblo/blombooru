@@ -42,6 +42,14 @@ from .registry import (
     parse_label_data,
 )
 from .tagger import WDTagger, get_wd_tagger
+from .frame_sampler import sample_file_frames, sample_frames, target_frame_count
+from .multiframe import (
+    MultiFrameSettings,
+    aggregate_frame_scores,
+    clamp_multi_frame_consistency,
+    clamp_multi_frame_max_frames,
+    get_multi_frame_settings,
+)
 
 __all__ = [
     "AVAILABLE_MODELS",
@@ -60,11 +68,15 @@ __all__ = [
     "MODEL_REPO_SPECS",
     "MODEL_SPEED_RANKING",
     "ModelInferenceConfig",
+    "MultiFrameSettings",
     "OPTIMAL_BATCH_SIZES",
     "WDTagger",
+    "aggregate_frame_scores",
     "apply_output_postprocessing",
     "cancellable_hf_download",
     "clamp_model_config",
+    "clamp_multi_frame_consistency",
+    "clamp_multi_frame_max_frames",
     "clamp_threshold",
     "classify_uploaded_filename",
     "cleanup_orphaned_model_temp_files",
@@ -74,11 +86,15 @@ __all__ = [
     "extract_top_raw_tags",
     "extract_video_frame",
     "get_wd_tagger",
+    "get_multi_frame_settings",
     "inspect_onnx_and_labels",
     "inspect_onnx_session",
     "is_custom_model_id",
     "parse_label_data",
     "parse_model_config_json",
     "prepare_image",
+    "sample_file_frames",
+    "sample_frames",
     "sanitize_uploaded_filename",
+    "target_frame_count",
 ]
