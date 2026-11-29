@@ -1299,22 +1299,30 @@ class BulkTagModalBase {
         let errorCount = 0;
 
         if (updateItems.length > 0) {
-            try {
-                const response = await fetch('/api/media/bulk-update-tags', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ items: updateItems })
-                });
-
-                if (response.ok) {
-                    const data = await response.json();
-                    successCount = data.updated_count || updateItems.length;
-                } else {
-                    errorCount = updateItems.length;
+            const chunkSize = 500;
+            for (let i = 0; i < updateItems.length; i += chunkSize) {
+                const chunk = updateItems.slice(i, i + chunkSize);
+                if (saveBtn && updateItems.length > chunkSize) {
+                    const done = Math.min(i + chunk.length, updateItems.length);
+                    saveBtn.textContent = `${window.i18n.t('modal.buttons.saving')} (${done}/${updateItems.length})`;
                 }
-            } catch (e) {
-                console.error('Error in atomic bulk save:', e);
-                errorCount = updateItems.length;
+                try {
+                    const response = await fetch('/api/media/bulk-update-tags', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ items: chunk })
+                    });
+
+                    if (response.ok) {
+                        const data = await response.json();
+                        successCount += data.updated_count || chunk.length;
+                    } else {
+                        errorCount += chunk.length;
+                    }
+                } catch (e) {
+                    console.error('Error in atomic bulk save:', e);
+                    errorCount += chunk.length;
+                }
             }
         }
 
@@ -1332,6 +1340,7 @@ class BulkTagModalBase {
             if (successCount > 0) app.showNotification(window.i18n.t('bulk_modal.notifications.updated_success', { count: successCount }), 'success');
             if (errorCount > 0) app.showNotification(window.i18n.t('bulk_modal.notifications.updated_failed', { count: errorCount }), 'error');
         }
+        return { successCount, errorCount };
     }
 
     // ==================== Cleanup ====================
