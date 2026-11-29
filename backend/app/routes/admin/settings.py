@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ...auth import require_admin_mode
@@ -6,6 +6,11 @@ from ...config import settings
 from ...database import get_db
 from ...models import User
 from ...schemas import SettingsUpdate
+from ...services.custom_background import (
+    cleanup_orphaned_custom_backgrounds,
+    get_background_file_path,
+    sanitize_custom_background_dict,
+)
 from ...themes import theme_registry
 from ...utils.cache import invalidate_media_cache
 
@@ -22,6 +27,7 @@ async def get_settings(current_user: User = Depends(require_admin_mode)):
     if "shared_tags" in safe_settings:
         safe_settings["shared_tags"] = {**safe_settings["shared_tags"], "password": "***"}
     safe_settings.pop("secret_key", None)
+    safe_settings["custom_background"] = settings.CUSTOM_BACKGROUND
     return safe_settings
 
 @router.post("/test-redis")
@@ -63,7 +69,28 @@ async def update_settings(
     if "shared_tags" in update_dict and update_dict["shared_tags"].get("password") == "***":
         update_dict["shared_tags"]["password"] = settings.SHARED_TAG_DB_PASSWORD
 
+    custom_bg_updated = "custom_background" in update_dict
+    if custom_bg_updated:
+        bg_data = sanitize_custom_background_dict(update_dict["custom_background"])
+        uploaded_fname = bg_data.get("uploaded_filename")
+        if uploaded_fname is not None:
+            if get_background_file_path(uploaded_fname) is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Uploaded background file not found",
+                )
+            bg_data["media_id"] = None
+        if bg_data.get("enabled") and not bg_data.get("media_id") and not bg_data.get("uploaded_filename"):
+            bg_data["enabled"] = False
+        update_dict["custom_background"] = bg_data
+
     settings.save_settings(update_dict)
+
+    if custom_bg_updated:
+        cleanup_orphaned_custom_backgrounds(
+            active_filename=update_dict["custom_background"].get("uploaded_filename"),
+            max_age_seconds=0,
+        )
     
     from ...redis_client import redis_cache
     if "redis" in update_dict:

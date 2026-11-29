@@ -53,6 +53,13 @@ from .models import Media, Album, blombooru_album_hierarchy, blombooru_album_med
 from .routes import (acknowledgements, admin, ai_tagger, ai_tagger_jobs, albums, booru_config, booru_import,
                      changelog, danbooru, media, search, sharing, system,
                      tag_implications, tags, instance_info, uploads, url_import)
+from .services.custom_background import (
+    build_background_file_response,
+    cleanup_orphaned_custom_backgrounds,
+    get_background_file_path,
+    get_background_version_token,
+    get_custom_background_render_url,
+)
 from .translations import language_registry, translation_helper
 from .utils.logger import logger
 from .utils.search_parser import canonicalize_query
@@ -101,14 +108,15 @@ async def lifespan(app: FastAPI):
             init_engine()
             init_db()
 
-            # Clean up any leftover chunks from abandoned uploads
+            # Clean up any leftover chunks from abandoned uploads and orphaned backgrounds
             from .routes.media import cleanup_archive_chunks, cleanup_media_chunks
             from .routes.uploads import cleanup_upload_sessions
             cleanup_archive_chunks()
             cleanup_media_chunks()
             cleanup_upload_sessions()
+            cleanup_orphaned_custom_backgrounds(max_age_seconds=0, include_all_tmp=True)
 
-            # Start periodic cleanup task for abandoned uploads
+            # Start periodic cleanup task for abandoned uploads and orphaned backgrounds
             async def periodic_upload_chunks_cleanup():
                 while True:
                     await asyncio.sleep(900)  # Every 15 minutes
@@ -116,6 +124,7 @@ async def lifespan(app: FastAPI):
                         cleanup_archive_chunks(max_age_seconds=3600)
                         cleanup_media_chunks(max_age_seconds=3600)
                         cleanup_upload_sessions(max_age_seconds=3600)
+                        cleanup_orphaned_custom_backgrounds(max_age_seconds=3600)
                     except asyncio.CancelledError:
                         break
                     except Exception as e:
@@ -234,6 +243,8 @@ class SelectiveGZipMiddleware:
             or path.startswith("/api/media/") and path.endswith("/thumbnail")
             or path.startswith("/api/shared/") and path.endswith("/file")
             or path.startswith("/api/shared/") and path.endswith("/thumbnail")
+            or path == "/api/custom-background/file"
+            or path == "/api/admin/custom-background/file"
             or path.startswith("/api/admin/backup/")
             or path.startswith("/api/ai-tagger/predict-stream")
             or path.endswith("/predict-stream")
@@ -287,6 +298,7 @@ templates.env.globals['get_keybindings_json'] = lambda: json.dumps(settings.KEYB
 templates.env.globals['current_language'] = lambda: settings.CURRENT_LANGUAGE
 templates.env.globals['available_languages'] = lambda: [lang.to_dict() for lang in language_registry.get_all_languages()]
 templates.env.globals['custom_background'] = lambda: settings.CUSTOM_BACKGROUND
+templates.env.globals['custom_background_url'] = get_custom_background_render_url
 templates.env.globals['require_auth'] = lambda: settings.REQUIRE_AUTH
 templates.env.globals['blur_explicit_thumbnails'] = lambda: settings.BLUR_EXPLICIT_THUMBNAILS
 templates.env.globals['canonicalize_query'] = canonicalize_query
@@ -630,6 +642,30 @@ async def theme_preview_page(request: Request):
     }
 
     return templates.TemplateResponse("theme_preview.html", context)
+
+@app.get("/api/custom-background/file", include_in_schema=False)
+async def get_active_custom_background_file(v: str = ""):
+    """Serve the currently enabled standalone uploaded custom background image."""
+    bg = settings.CUSTOM_BACKGROUND
+    if not bg.get("enabled"):
+        return JSONResponse(status_code=404, content={"detail": "Custom background not enabled"})
+
+    filename = bg.get("uploaded_filename")
+    if not filename:
+        return JSONResponse(status_code=404, content={"detail": "No uploaded custom background configured"})
+
+    file_path = get_background_file_path(filename)
+    if file_path is None:
+        return JSONResponse(status_code=404, content={"detail": "Custom background file not found"})
+
+    scope = "private" if settings.REQUIRE_AUTH else "public"
+    expected_v = get_background_version_token(filename)
+    if v and v == expected_v:
+        cache_control = f"{scope}, max-age=31536000, immutable"
+    else:
+        cache_control = f"{scope}, no-cache"
+
+    return build_background_file_response(file_path, filename, cache_control=cache_control)
 
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():

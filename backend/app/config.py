@@ -11,7 +11,7 @@ from sqlalchemy.engine import URL
 load_dotenv()
 
 APP_VERSION = "2.1.0"
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 class Settings:
     def __init__(self):
@@ -26,6 +26,7 @@ class Settings:
         self.MODELS_DIR = self.DATA_DIR / "models"
         self.CUSTOM_MODELS_DIR = self.DATA_DIR / "custom_models"
         self.AI_TAGGER_JOBS_DIR = self.DATA_DIR / "ai_tagger_jobs"
+        self.CUSTOM_BACKGROUNDS_DIR = self.DATA_DIR / "custom_backgrounds"
         self.SETTINGS_FILE = self.DATA_DIR / "settings.json"
         
         self.ORIGINAL_DIR.mkdir(parents=True, exist_ok=True)
@@ -37,6 +38,7 @@ class Settings:
         self.MODELS_DIR.mkdir(parents=True, exist_ok=True)
         self.CUSTOM_MODELS_DIR.mkdir(parents=True, exist_ok=True)
         self.AI_TAGGER_JOBS_DIR.mkdir(parents=True, exist_ok=True)
+        self.CUSTOM_BACKGROUNDS_DIR.mkdir(parents=True, exist_ok=True)
         
         self.file_settings = self._load_file_settings()
         self.settings = self._get_default_settings()
@@ -113,6 +115,7 @@ class Settings:
             "custom_background": {
                 "enabled": False,
                 "media_id": None,
+                "uploaded_filename": None,
                 "blur": 10,
                 "brightness": 100,
                 "saturation": 65,
@@ -417,9 +420,12 @@ class Settings:
     @property
     def CUSTOM_BACKGROUND(self) -> dict:
         """Get custom background settings."""
+        from .services.custom_background import sanitize_custom_background_dict
+
         defaults = {
             "enabled": False,
             "media_id": None,
+            "uploaded_filename": None,
             "blur": 10,
             "brightness": 100,
             "saturation": 65,
@@ -431,7 +437,7 @@ class Settings:
             "opacity": 25
         }
         saved = self.file_settings.get("custom_background") or self.settings.get("custom_background", {})
-        return {**defaults, **saved}
+        return sanitize_custom_background_dict(saved, defaults=defaults)
 
     @property
     def KEYBINDINGS(self) -> dict:

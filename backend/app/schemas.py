@@ -276,15 +276,41 @@ class OnboardingData(BaseModel):
 class CustomBackgroundSettings(BaseModel):
     enabled: bool = False
     media_id: Optional[int] = None
-    blur: Optional[int] = 10
-    brightness: Optional[int] = 100
-    saturation: Optional[int] = 65
-    contrast: Optional[int] = 100
-    zoom: Optional[int] = 100
-    size: Optional[str] = "cover"
-    position_x: Optional[int] = 50
-    position_y: Optional[int] = 50
-    opacity: Optional[int] = 25
+    uploaded_filename: Optional[str] = None
+    blur: Optional[int] = Field(10, ge=0, le=50)
+    brightness: Optional[int] = Field(100, ge=0, le=200)
+    saturation: Optional[int] = Field(65, ge=0, le=200)
+    contrast: Optional[int] = Field(100, ge=0, le=200)
+    zoom: Optional[int] = Field(100, ge=10, le=500)
+    size: Optional[Literal["cover", "contain", "tile", "auto"]] = "cover"
+    position_x: Optional[int] = Field(50, ge=0, le=100)
+    position_y: Optional[int] = Field(50, ge=0, le=100)
+    opacity: Optional[int] = Field(25, ge=0, le=100)
+
+    @field_validator("uploaded_filename")
+    @classmethod
+    def validate_uploaded_filename(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or v == "":
+            return None
+        from .services.custom_background import is_valid_background_filename
+        if not is_valid_background_filename(v):
+            raise ValueError("Invalid uploaded_filename")
+        return v
+
+    @field_validator("media_id")
+    @classmethod
+    def validate_media_id(cls, v: Optional[int]) -> Optional[int]:
+        if v is None:
+            return None
+        if v <= 0:
+            raise ValueError("media_id must be a positive integer")
+        return v
+
+    @model_validator(mode="after")
+    def validate_source_exclusivity(self) -> "CustomBackgroundSettings":
+        if self.media_id is not None and self.uploaded_filename is not None:
+            raise ValueError("Cannot set both media_id and uploaded_filename")
+        return self
 
 class SimilarityWeights(BaseModel):
     artist: Optional[float] = Field(5.0, ge=0.0, le=99.99)

@@ -12,6 +12,7 @@ from fastapi import APIRouter
 from .api_keys import router as _api_keys_router
 from .auth import router as _auth_router
 from .backup import router as _backup_router
+from .custom_background import router as _custom_background_router
 from .custom_themes import router as _custom_themes_router
 from .keybindings import router as _keybindings_router
 from .maintenance import router as _maintenance_router
@@ -34,5 +35,6 @@ router.include_router(_backup_router)
 router.include_router(_api_keys_router)
 router.include_router(_shared_tags_router)
 router.include_router(_custom_themes_router)
+router.include_router(_custom_background_router)
 router.include_router(_keybindings_router)
 router.include_router(_maintenance_router)
