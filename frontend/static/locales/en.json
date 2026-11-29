@@ -545,7 +545,22 @@
             "multi_frame_max_frames": "Maximum Frames per File",
             "multi_frame_max_frames_hint": "Upper limit (1-32) for frames sampled per video or animation. Shorter clips automatically use fewer frames. Default: 12.",
             "multi_frame_consistency": "Minimum Frame Consistency (%)",
-            "multi_frame_consistency_hint": "Percentage of sampled frames (1-100) in which a non-character tag must pass the threshold to be kept. Default: 30."
+            "multi_frame_consistency_hint": "Percentage of sampled frames (1-100) in which a non-character tag must pass the threshold to be kept. Default: 30.",
+            "background_jobs_title": "Background Tagging Jobs",
+            "background_jobs_hint": "Manage AI tagging jobs running in the background and review predicted tags when finished.",
+            "no_background_jobs": "No background AI tagging jobs.",
+            "job_cancelled": "Background tagging job cancelled",
+            "job_resumed": "Background tagging job resumed",
+            "job_deleted": "Background tagging job deleted",
+            "error_model_in_use_by_job": "Cannot delete a model currently used by an active background tagging job.",
+            "error_unknown_model": "Unknown AI tagger model.",
+            "error_model_not_downloaded": "Selected AI tagger model is not downloaded yet.",
+            "error_model_unavailable": "The model used by this job is no longer available.",
+            "error_session_not_found": "Active tagging session not found.",
+            "error_job_not_found": "Background tagging job not found.",
+            "error_job_cannot_resume": "This job cannot be resumed in its current state.",
+            "error_job_data_missing": "Job data is missing on disk.",
+            "error_job_delete_active": "Cannot delete an active background tagging job. Cancel it first."
         },
         "update": {
             "backup_warning": "Updating can cause data loss if not done carefully. Always make a backup before updating.",
@@ -696,7 +711,12 @@
         },
         "wd_tagger": {
             "empty_message": "No tags predicted for the selected items.",
-            "title": "Bulk Predict Tags (WD Tagger)"
+            "title": "Bulk Predict Tags (WD Tagger)",
+            "moved_to_background": "AI tagging moved to background. You can track and review it in the Admin Panel.",
+            "banner_finished": "AI tagging finished ({tagged} tagged, {skipped} unaffected)",
+            "banner_finished_no_tags": "AI tagging finished with no new tags found.",
+            "banner_failed": "AI tagging failed: {error}",
+            "banner_multiple_finished": "{count} background AI tagging jobs finished"
         }
     },
     "common": {
@@ -795,7 +815,17 @@
         "yes_delete": "Yes, Delete",
         "yes_remove": "Yes, Remove",
         "items_count": "{count} items",
-        "passthrough_message": "{message}"
+        "passthrough_message": "{message}",
+        "queued": "Queued",
+        "running": "Running",
+        "completed": "Completed",
+        "cancelled": "Cancelled",
+        "interrupted": "Interrupted",
+        "failed": "Failed",
+        "resume": "Resume",
+        "review": "Review",
+        "review_latest": "Review Latest",
+        "run_in_background": "Run in Background"
     },
     "errors": {
         "forbidden": "Forbidden",

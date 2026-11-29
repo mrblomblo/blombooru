@@ -207,7 +207,7 @@ All error responses follow the FastAPI default format:
 |---|---|---|
 | **Instance Info** | Harmless public metadata for clients | [Instance Info](/docs/Internal%20API/API/Instance%20Info.md) |
 | **Acknowledgements** | Open-source dependency licenses and attributions | [Acknowledgements](/docs/Internal%20API/API/Acknowledgements.md) |
-| **AI Tagger** | WDv3 model tag prediction | [AI Tagger](/docs/Internal%20API/API/AI%20Tagger.md) |
+| **AI Tagger** | ONNX tag prediction, custom models, and background jobs | [AI Tagger](/docs/Internal%20API/API/AI%20Tagger.md) |
 | **Albums** | Album management, contents, hierarchy | [Albums](/docs/Internal%20API/API/Albums.md) |
 | **Booru Config** | External booru credentials | [Booru Config](/docs/Internal%20API/API/Booru%20Config.md) |
 | **Booru Import** | Fetch and download posts from external boorus | [Booru Import](/docs/Internal%20API/API/Booru%20Import.md) |

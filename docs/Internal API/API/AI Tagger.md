@@ -1,11 +1,11 @@
 ## AI Tagger
 
 > [!NOTE]
-> Last updated: `October 10, 2026`
+> Last updated: `November 29, 2026`
 
 **Base path:** `/api/ai-tagger`
 
-Uses the WDv3 model family to suggest tags for images. The `GET /api/ai-tagger/status` endpoint is public; all others require `require_admin_mode`.
+Uses tagger models to suggest tags for images, animations, and videos (with optional multi-frame sampling). The `GET /api/ai-tagger/status` endpoint is public; all others require `require_admin_mode`.
 
 ### Available models
 
@@ -17,6 +17,8 @@ Uses the WDv3 model family to suggest tags for images. The `GET /api/ai-tagger/s
 | `wd-swinv2-tagger-v3` | ~450 MB | 3 | 4 | 15 |
 | `wd-convnext-tagger-v3` | ~350 MB | 2 | 5 | 1 |
 | `wd-vit-tagger-v3` | ~350 MB | 1 (Fastest) | 6 (Least accurate) | 10 |
+
+Custom models uploaded via `POST /api/ai-tagger/custom-models` receive IDs prefixed with `custom_` and appear alongside built-in models.
 
 ---
 
@@ -45,7 +47,7 @@ GET /api/ai-tagger/status
 
 ### Get available models
 
-Requires `require_admin_mode`. Returns the list of models sorted by `accuracy_rank` ascending.
+Requires `require_admin_mode`. Returns built-in models sorted by `accuracy_rank` ascending, followed by custom models.
 
 ```
 GET /api/ai-tagger/models
@@ -56,22 +58,21 @@ GET /api/ai-tagger/models
 ```json
 [
   {
+    "id": "pixai-tagger-v1.0",
     "name": "pixai-tagger-v1.0",
+    "display_name": "pixai-tagger-v1.0",
+    "is_custom": false,
     "repo_id": "noaione/pixai-tagger-v1.0-onnx",
     "is_downloaded": true,
     "is_loaded": false,
     "is_downloading": false,
+    "download_size_mb": 1980,
+    "fixed_batch_one": true,
     "speed_rank": 6,
-    "accuracy_rank": 1
-  },
-  {
-    "name": "wd-eva02-large-tagger-v3",
-    "repo_id": "SmilingWolf/wd-eva02-large-tagger-v3",
-    "is_downloaded": true,
-    "is_loaded": false,
-    "is_downloading": false,
-    "speed_rank": 4,
-    "accuracy_rank": 2
+    "accuracy_rank": 1,
+    "default_config": { /* ModelInferenceConfig */ },
+    "effective_config": { /* ModelInferenceConfig */ },
+    "model_info": null
   }
 ]
 ```
@@ -84,7 +85,7 @@ GET /api/ai-tagger/models
 GET /api/ai-tagger/settings
 ```
 
-**Response:** Current saved thresholds and model name, `blacklisted_tags`, `blacklisted_categories`, and `available_models`.
+**Response:** Current saved settings (`general_threshold`, `character_threshold`, `model_name`, `blacklisted_tags`, `blacklisted_categories`, `model_settings`, `multi_frame_enabled`, `multi_frame_max_frames`, `multi_frame_consistency`), `available_models`, and `models`.
 
 ---
 
@@ -99,11 +100,70 @@ Content-Type: application/json
   "character_threshold": 0.85,
   "model_name": "wd-eva02-large-tagger-v3",
   "blacklisted_tags": ["rating:general", "rating:sensitive"],
-  "blacklisted_categories": ["meta"]
+  "blacklisted_categories": ["meta"],
+  "inference_config": {
+    "batch_size": 2,
+    "temperature": 1.0,
+    "input_size": 448,
+    "input_layout": "nhwc",
+    "color_space": "bgr",
+    "resize_mode": "pad_white",
+    "interpolation": "bicubic",
+    "normalization": "none_255",
+    "norm_mean": [0.5, 0.5, 0.5],
+    "norm_std": [0.5, 0.5, 0.5],
+    "output_activation": "none",
+    "output_index": 0
+  },
+  "multi_frame_enabled": true,
+  "multi_frame_max_frames": 12,
+  "multi_frame_consistency": 30
 }
 ```
 
-All fields are optional. Settings are persisted to `settings.json`.
+Also accepts `POST /api/ai-tagger/settings`. All fields are optional and clamped to safe bounds. Persisted to `settings.json` (and custom model overrides to `data/custom_models/custom_models.json`).
+
+---
+
+### Upload custom ONNX model
+
+Requires `require_admin_mode`. Uploads and validates a custom ONNX model (`.onnx`), a label file (`.csv`, `.json`, or `.txt`), and optional `config.json` or external weight files (`.data`, `.onnx_data`, `.pb`, `.bin`, `.weights`).
+
+```
+POST /api/ai-tagger/custom-models
+Content-Type: multipart/form-data
+```
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `files` | file[] | Yes | Model, label, and optional config or weight files |
+| `name` | string | No | Display name (defaults to the `.onnx` filename stem) |
+
+**Response:** `{ "success": true, "model": ModelDescriptor, "warnings": string[] }` (`201 Created`)
+
+---
+
+### Test model
+
+Requires `require_admin_mode`. Runs diagnostic inference against `no-thumbnail.png` using live, unsaved, clamped settings without modifying persisted config.
+
+```
+POST /api/ai-tagger/test
+Content-Type: application/json
+
+{
+  "model_name": "wd-eva02-large-tagger-v3",
+  "general_threshold": 0.35,
+  "character_threshold": 0.85,
+  "hide_rating_tags": true,
+  "character_tags_first": true,
+  "blacklisted_tags": [],
+  "blacklisted_categories": [],
+  "inference_config": { /* optional ModelInferenceConfig overrides */ }
+}
+```
+
+**Response:** Returns `success`, `model_used`, `display_name`, `is_custom`, `inference_time_ms`, `provider`, `resolved_activation`, `model_info`, `effective_settings`, `raw_matched_count`, `tags`, `top_raw_tags`, and `warnings`.
 
 ---
 
@@ -118,11 +178,16 @@ GET /api/ai-tagger/model-status/{model_name}
 ```json
 {
   "model_name": "wd-eva02-large-tagger-v3",
+  "display_name": "wd-eva02-large-tagger-v3",
+  "is_custom": false,
   "is_downloaded": true,
   "is_loaded": false,
   "is_downloading": false,
   "download_size_mb": 850,
-  "optimal_batch_size": 2
+  "optimal_batch_size": 2,
+  "fixed_batch_one": false,
+  "default_config": { /* ModelInferenceConfig */ },
+  "effective_config": { /* ModelInferenceConfig */ }
 }
 ```
 
@@ -130,7 +195,7 @@ GET /api/ai-tagger/model-status/{model_name}
 
 ### Download a model
 
-Requires `require_admin_mode`. Initiates download and loading of the specified model from HuggingFace Hub with real-time SSE progress streaming.
+Requires `require_admin_mode`. Initiates download and loading of the specified built-in model from HuggingFace Hub with real-time SSE progress streaming.
 
 ```
 POST /api/ai-tagger/download/{model_name}
@@ -200,21 +265,17 @@ POST /api/ai-tagger/cancel-download
 
 ---
 
-### Delete downloaded model
+### Delete downloaded or custom model
 
-Requires `require_admin_mode`. Deletes a downloaded model from local cache and unloads it from memory if currently loaded.
+Requires `require_admin_mode`. Deletes a downloaded built-in model from local cache (or uninstalls a custom model and its files) and unloads it from memory if currently loaded.
 
 ```
 DELETE /api/ai-tagger/model/{model_name}
 ```
 
-**Response (200 OK):** `{ "success": true, "model_name": "wd-eva02-large-tagger-v3" }`
+**Response:** `{ "success": true, "model_name": "wd-eva02-large-tagger-v3", "is_custom": false, "active_model": "wd-eva02-large-tagger-v3" }`
 
-**Possible errors:**
-- `400 Bad Request`: Unknown model name.
-- `404 Not Found`: Model is not downloaded locally.
-- `409 Conflict`: Cannot delete a model that is currently downloading.
-- `503 Service Unavailable`: AI Tagger dependencies are not installed.
+Returns `400` if the model name is unknown, `404` if not downloaded/found, `409` if currently downloading or used by an active background job (`admin.ai_tagger.error_model_in_use_by_job`), or `503` if tagger dependencies are not installed.
 
 ---
 
@@ -251,7 +312,7 @@ All body fields are optional (defaults shown above).
 {
   "media_id": 1,
   "tags": [
-    { "name": "fox", "category": "general", "confidence": 0.92 }
+    { "name": "fox", "category": "general", "confidence": 0.92, "rating": "none" }
   ],
   "model_used": "wd-eva02-large-tagger-v3"
 }
@@ -294,7 +355,7 @@ Maximum batch size: 200 items.
 
 ### Predict tags (streaming, Server-Sent Events)
 
-Streams results one by one as they complete, without waiting for the whole batch.
+Streams results one by one as they complete, without waiting for the whole batch. Emits a `session` event first whose `stream_id` can be promoted to a persistent background job via `POST /api/ai-tagger/jobs/promote/{stream_id}`.
 
 ```
 POST /api/ai-tagger/predict-stream
@@ -306,7 +367,198 @@ Content-Type: application/json
 **Response:** `text/event-stream`. Each `data:` line is a JSON object:
 
 ```json
+{ "type": "session", "stream_id": "a1b2c3d4e5f6..." }
+{ "type": "frame_progress", "media_id": 2, "frames_done": 4, "frames_total": 12 }
 { "type": "result", "media_id": 1, "tags": [...], "progress": 1, "total": 3 }
 { "type": "error",  "media_id": 99, "error": "File not found" }
 { "type": "complete", "total": 2 }
 ```
+
+---
+
+### List background tagging jobs
+
+Requires `require_admin_mode`. Background jobs run sequentially on a FIFO worker and persist under `data/ai_tagger_jobs/{job_id}/` (including per-video frame checkpoints so interrupted jobs resume cleanly after a server restart).
+
+```
+GET /api/ai-tagger/jobs
+```
+
+**Response:**
+
+```json
+{
+  "jobs": [
+    {
+      "id": "a1b2c3d4e5f6...",
+      "status": "running",
+      "created_at": "2026-11-29T12:00:00+00:00",
+      "started_at": "2026-11-29T12:00:01+00:00",
+      "finished_at": null,
+      "updated_at": "2026-11-29T12:00:05+00:00",
+      "banner_dismissed": false,
+      "settings_snapshot": {
+        "model_name": "wd-eva02-large-tagger-v3",
+        "model_display_name": "wd-eva02-large-tagger-v3",
+        "general_threshold": 0.35,
+        "character_threshold": 0.85,
+        "hide_rating_tags": true,
+        "character_tags_first": true,
+        "blacklisted_tags": [],
+        "blacklisted_categories": [],
+        "inference_config": { /* ModelInferenceConfig */ },
+        "multi_frame": {
+          "enabled": true,
+          "max_frames": 12,
+          "consistency_percent": 30,
+          "dedup_max_distance": 31
+        }
+      },
+      "total": 120,
+      "processed": 45,
+      "tagged": 38,
+      "skipped": 6,
+      "failed": 1,
+      "has_predictions": true,
+      "current_media_id": 46,
+      "current_filename": "clip.mp4",
+      "frames_done": 4,
+      "frames_total": 12,
+      "error": null
+    }
+  ],
+  "active_count": 1,
+  "banner_jobs": [ /* completed or failed jobs with banner_dismissed: false */ ]
+}
+```
+
+Possible `status` values: `queued`, `running`, `completed`, `cancelled`, `interrupted`, `failed`.
+
+---
+
+### Create background tagging job
+
+Requires `require_admin_mode`. Creates and enqueues a new background job directly.
+
+```
+POST /api/ai-tagger/jobs
+Content-Type: application/json
+
+{
+  "media_ids": [1, 2, 3],
+  "general_threshold": 0.35,
+  "character_threshold": 0.85,
+  "hide_rating_tags": true,
+  "character_tags_first": true,
+  "model_name": "wd-eva02-large-tagger-v3",
+  "completed_results": []
+}
+```
+
+`completed_results` is optional and accepts already-predicted items when handing off from client-side batch fallback.
+
+**Response:** `{ "success": true, "job": JobSummary }` (`201 Created`)
+
+---
+
+### Promote stream to background job
+
+Requires `require_admin_mode`. Promotes an active `POST /api/ai-tagger/predict-stream` session into a persisted background job, preserving completed items and in-flight multi-frame checkpoints.
+
+```
+POST /api/ai-tagger/jobs/promote/{stream_id}
+```
+
+**Response:** `{ "success": true, "job": JobSummary }` (`201 Created`)
+
+Returns `404` if the stream session does not exist or has already ended.
+
+---
+
+### Get background tagging job status
+
+Requires `require_admin_mode`. Returns the `JobSummary` for a single background job.
+
+```
+GET /api/ai-tagger/jobs/{job_id}
+```
+
+**Response:** `JobSummary`
+
+Returns `404` if the job is not found.
+
+---
+
+### Get background tagging job results
+
+Requires `require_admin_mode`. Returns predicted tag names for reviewing in the bulk AI tagger modal.
+
+```
+GET /api/ai-tagger/jobs/{job_id}/results
+```
+
+**Response:**
+
+```json
+{
+  "job": { /* JobSummary */ },
+  "results": [
+    { "media_id": 1, "tags": ["1girl", "blue_eyes"] }
+  ],
+  "failed_ids": [99]
+}
+```
+
+Returns `404` if the job is not found.
+
+---
+
+### Cancel background tagging job
+
+Requires `require_admin_mode`. Stops a `queued` or `running` job and marks it `cancelled`, preserving partial results and checkpoints so it can be reviewed, resumed, or deleted.
+
+```
+POST /api/ai-tagger/jobs/{job_id}/cancel
+```
+
+**Response:** `{ "success": true, "job": JobSummary }`
+
+---
+
+### Resume background tagging job
+
+Requires `require_admin_mode`. Re-enqueues an `interrupted`, `cancelled`, or `failed` job from its remaining unprocessed items and any saved video frame checkpoints.
+
+```
+POST /api/ai-tagger/jobs/{job_id}/resume
+```
+
+**Response:** `{ "success": true, "job": JobSummary }`
+
+Returns `400` if the job is not in a resumable status or its model is unavailable/not downloaded.
+
+---
+
+### Dismiss background job banner
+
+Requires `require_admin_mode`. Marks `banner_dismissed: true` on a job without deleting it or its results.
+
+```
+POST /api/ai-tagger/jobs/{job_id}/dismiss-banner
+```
+
+**Response:** `{ "success": true, "job": JobSummary }`
+
+---
+
+### Delete background tagging job
+
+Requires `require_admin_mode`. Deletes a non-active job and removes its directory from disk. Called automatically after applying tags from the review modal.
+
+```
+DELETE /api/ai-tagger/jobs/{job_id}
+```
+
+**Response:** `{ "success": true, "job_id": "a1b2c3d4e5f6..." }`
+
+Returns `409` if the job is currently `queued` or `running`.

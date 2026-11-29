@@ -545,7 +545,22 @@
             "multi_frame_max_frames": "Max Antal Frames per Fil",
             "multi_frame_max_frames_hint": "Övre gräns (1-32) för bildrutor per video eller animation. Kortare klipp använder automatiskt färre bildrutor. Standard: 12.",
             "multi_frame_consistency": "Minsta Konsekvens över Bildrutor (%)",
-            "multi_frame_consistency_hint": "Andel bildrutor (1-100) där en icke-karaktärstagg måste uppnå tröskelvärdet för att behållas. Standard: 30."
+            "multi_frame_consistency_hint": "Andel bildrutor (1-100) där en icke-karaktärstagg måste uppnå tröskelvärdet för att behållas. Standard: 30.",
+            "background_jobs_title": "Bakgrundsjobb för AI-taggning",
+            "background_jobs_hint": "Hantera AI-taggningsjobb som körs i bakgrunden och granska förutsagda taggar när de är klara.",
+            "no_background_jobs": "Inga bakgrundsjobb för AI-taggning.",
+            "job_cancelled": "Bakgrundsjobbet för AI-taggning avbröts",
+            "job_resumed": "Bakgrundsjobbet för AI-taggning återupptogs",
+            "job_deleted": "Bakgrundsjobbet för AI-taggning togs bort",
+            "error_model_in_use_by_job": "Kan inte ta bort en modell som för närvarande används av ett aktivt bakgrundsjobb.",
+            "error_unknown_model": "Okänd AI-taggarmodell.",
+            "error_model_not_downloaded": "Den valda AI-taggarmodellen har inte laddats ner ännu.",
+            "error_model_unavailable": "Modellen som användes av detta jobb är inte längre tillgänglig.",
+            "error_session_not_found": "Aktiv taggningssession hittades inte.",
+            "error_job_not_found": "Bakgrundsjobbet för AI-taggning hittades inte.",
+            "error_job_cannot_resume": "Detta jobb kan inte återupptas i sitt nuvarande tillstånd.",
+            "error_job_data_missing": "Jobbdata saknas på disken.",
+            "error_job_delete_active": "Kan inte ta bort ett aktivt bakgrundsjobb. Avbryt det först."
         },
         "update": {
             "backup_warning": "Uppdatering kan orsaka dataförlust om det inte görs försiktigt. Gör alltid en säkerhetskopia före uppdatering.",
@@ -696,7 +711,12 @@
         },
         "wd_tagger": {
             "empty_message": "Inga taggar förutsagda för de valda objekten.",
-            "title": "Massförutsäg taggar (WD Tagger)"
+            "title": "Massförutsäg taggar (WD Tagger)",
+            "moved_to_background": "AI-taggningen flyttades till bakgrunden. Du kan följa och granska den i adminpanelen.",
+            "banner_finished": "AI-taggning klar ({tagged} taggade, {skipped} opåverkade)",
+            "banner_finished_no_tags": "AI-taggning klar utan några nya taggar.",
+            "banner_failed": "AI-taggning misslyckades: {error}",
+            "banner_multiple_finished": "{count} bakgrundsjobb för AI-taggning är klara"
         }
     },
     "common": {
@@ -795,7 +815,17 @@
         "yes_delete": "Ja, radera",
         "yes_remove": "Ja, ta bort",
         "items_count": "{count} objekt",
-        "passthrough_message": "{message}"
+        "passthrough_message": "{message}",
+        "queued": "I kö",
+        "running": "Körs",
+        "completed": "Slutförd",
+        "cancelled": "Avbruten",
+        "interrupted": "Avbröts",
+        "failed": "Misslyckades",
+        "resume": "Återuppta",
+        "review": "Granska",
+        "review_latest": "Granska senaste",
+        "run_in_background": "Kör i bakgrunden"
     },
     "errors": {
         "forbidden": "Förbjudet",

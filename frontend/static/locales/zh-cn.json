@@ -545,7 +545,22 @@
             "multi_frame_max_frames": "",
             "multi_frame_max_frames_hint": "",
             "multi_frame_consistency": "",
-            "multi_frame_consistency_hint": ""
+            "multi_frame_consistency_hint": "",
+            "background_jobs_title": "",
+            "background_jobs_hint": "",
+            "no_background_jobs": "",
+            "job_cancelled": "",
+            "job_resumed": "",
+            "job_deleted": "",
+            "error_model_in_use_by_job": "",
+            "error_unknown_model": "",
+            "error_model_not_downloaded": "",
+            "error_model_unavailable": "",
+            "error_session_not_found": "",
+            "error_job_not_found": "",
+            "error_job_cannot_resume": "",
+            "error_job_data_missing": "",
+            "error_job_delete_active": ""
         },
         "update": {
             "backup_warning": "如果不小心，更新可能会导致数据丢失。更新前请务必进行备份。",
@@ -696,7 +711,12 @@
         },
         "wd_tagger": {
             "empty_message": "未为选定项目预测出标签。",
-            "title": "批量预测标签 (WD 标注器)"
+            "title": "批量预测标签 (WD 标注器)",
+            "moved_to_background": "",
+            "banner_finished": "",
+            "banner_finished_no_tags": "",
+            "banner_failed": "",
+            "banner_multiple_finished": ""
         }
     },
     "common": {
@@ -795,7 +815,17 @@
         "yes_delete": "是的，删除",
         "yes_remove": "是的，移除",
         "items_count": "{count} 个项目",
-        "passthrough_message": "{message}"
+        "passthrough_message": "{message}",
+        "queued": "",
+        "running": "",
+        "completed": "",
+        "cancelled": "",
+        "interrupted": "",
+        "failed": "",
+        "resume": "",
+        "review": "",
+        "review_latest": "",
+        "run_in_background": ""
     },
     "errors": {
         "forbidden": "禁止访问",
