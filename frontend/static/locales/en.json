@@ -537,7 +537,15 @@
             "test_model": "Test Model",
             "test_result_title": "Test Result",
             "test_no_tags": "No tags met the current thresholds.",
-            "test_top_raw_tags": "Top raw scores:"
+            "test_top_raw_tags": "Top raw scores:",
+            "multi_frame_title": "Video & Animated Images",
+            "multi_frame_description": "Sample multiple distinct frames across videos and animated images, skip blank or near-duplicate frames, and keep tags that appear consistently.",
+            "multi_frame_enable": "Enable Multi-Frame Tagging",
+            "multi_frame_enable_hint": "When disabled, only a single content frame is sampled and tagged.",
+            "multi_frame_max_frames": "Maximum Frames per File",
+            "multi_frame_max_frames_hint": "Upper limit (1-32) for frames sampled per video or animation. Shorter clips automatically use fewer frames. Default: 12.",
+            "multi_frame_consistency": "Minimum Frame Consistency (%)",
+            "multi_frame_consistency_hint": "Percentage of sampled frames (1-100) in which a non-character tag must pass the threshold to be kept. Default: 30."
         },
         "update": {
             "backup_warning": "Updating can cause data loss if not done carefully. Always make a backup before updating.",
@@ -748,6 +756,7 @@
         "images": "Images",
         "gifs": "GIFs",
         "videos": "Videos",
+        "frames_progress": "frames {done}/{total}",
         "media": "Media",
         "tag_category_general": "General",
         "tag_category_artist": "Artist",

@@ -537,7 +537,15 @@
             "test_model": "Testa modell",
             "test_result_title": "Testresultat",
             "test_no_tags": "Inga taggar uppnådde de aktuella tröskelvärdena.",
-            "test_top_raw_tags": "Högsta råpoäng:"
+            "test_top_raw_tags": "Högsta råpoäng:",
+            "multi_frame_title": "Video och Animerade Bilder",
+            "multi_frame_description": "Välj ut flera distinkta bildrutor från videor och animerade bilder, hoppa över tomma eller nästan identiska bildrutor och behåll taggar som förekommer konsekvent.",
+            "multi_frame_enable": "Aktivera Flerbildrutetaggning",
+            "multi_frame_enable_hint": "När detta är inaktiverat väljs endast en enstaka bildruta ut och taggas.",
+            "multi_frame_max_frames": "Max Antal Frames per Fil",
+            "multi_frame_max_frames_hint": "Övre gräns (1-32) för bildrutor per video eller animation. Kortare klipp använder automatiskt färre bildrutor. Standard: 12.",
+            "multi_frame_consistency": "Minsta Konsekvens över Bildrutor (%)",
+            "multi_frame_consistency_hint": "Andel bildrutor (1-100) där en icke-karaktärstagg måste uppnå tröskelvärdet för att behållas. Standard: 30."
         },
         "update": {
             "backup_warning": "Uppdatering kan orsaka dataförlust om det inte görs försiktigt. Gör alltid en säkerhetskopia före uppdatering.",
@@ -750,6 +758,7 @@
         "images": "Bilder",
         "gifs": "GIFs",
         "videos": "Videor",
+        "frames_progress": "bildrutor {done}/{total}",
         "media": "Media",
         "tag_category_general": "Allmänt",
         "tag_category_artist": "Konstnär",

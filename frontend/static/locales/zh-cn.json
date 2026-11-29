@@ -537,7 +537,15 @@
             "test_model": "",
             "test_result_title": "",
             "test_no_tags": "",
-            "test_top_raw_tags": ""
+            "test_top_raw_tags": "",
+            "multi_frame_title": "",
+            "multi_frame_description": "",
+            "multi_frame_enable": "",
+            "multi_frame_enable_hint": "",
+            "multi_frame_max_frames": "",
+            "multi_frame_max_frames_hint": "",
+            "multi_frame_consistency": "",
+            "multi_frame_consistency_hint": ""
         },
         "update": {
             "backup_warning": "如果不小心，更新可能会导致数据丢失。更新前请务必进行备份。",
@@ -748,6 +756,7 @@
         "images": "图片",
         "gifs": "GIF",
         "videos": "视频",
+        "frames_progress": "",
         "media": "媒体",
         "tag_category_general": "常规",
         "tag_category_artist": "画师",
