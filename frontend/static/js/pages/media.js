@@ -29,7 +29,9 @@ class MediaViewer extends MediaViewerBase {
         this.wdTaggerSettings = {
             generalThreshold: 0.35,
             characterThreshold: 0.85,
-            modelName: 'wd-eva02-large-tagger-v3'
+            modelName: 'wd-eva02-large-tagger-v3',
+            externalEnabled: false,
+            externalProvider: 'blombooru_tagger'
         };
         this._descPreviewRequestId = 0;
         this.isDescEnlarged = false;
@@ -58,7 +60,16 @@ class MediaViewer extends MediaViewerBase {
                 const data = await res.json();
                 this.wdTaggerSettings.generalThreshold = data.general_threshold ?? this.wdTaggerSettings.generalThreshold;
                 this.wdTaggerSettings.characterThreshold = data.character_threshold ?? this.wdTaggerSettings.characterThreshold;
-                this.wdTaggerSettings.modelName = data.model_name ?? this.wdTaggerSettings.modelName;
+                const ext = data.external || {};
+                this.wdTaggerSettings.externalEnabled = Boolean(ext.enabled);
+                this.wdTaggerSettings.externalProvider = ext.provider || 'blombooru_tagger';
+                if (this.wdTaggerSettings.externalEnabled) {
+                    this.wdTaggerSettings.modelName = ext.provider === 'blombooru_tagger'
+                        ? (ext.model_name || '')
+                        : ext.provider;
+                } else {
+                    this.wdTaggerSettings.modelName = data.model_name ?? this.wdTaggerSettings.modelName;
+                }
             }
         } catch (e) {
             // Non-fatal, fall back to defaults

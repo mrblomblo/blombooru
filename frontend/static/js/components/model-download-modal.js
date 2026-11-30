@@ -146,7 +146,8 @@ class ModelDownloadModal {
         }
 
         if (data.type === 'error') {
-            throw new Error(data.error || 'Failed to download model');
+            const detail = typeof data.error === 'string' ? window.i18n.t(data.error) : null;
+            throw new Error(detail || window.i18n.t('notifications.error_occurred'));
         }
 
         return false;
@@ -217,7 +218,8 @@ class ModelDownloadModal {
 
             if (!response.ok) {
                 const error = await response.json().catch(() => ({}));
-                throw new Error(error.detail || 'Download failed');
+                const detail = typeof error.detail === 'string' ? window.i18n.t(error.detail) : null;
+                throw new Error(detail || window.i18n.t('notifications.error_occurred'));
             }
 
             const reader = response.body.getReader();
@@ -308,6 +310,11 @@ class ModelDownloadModal {
         this.isCancelled = false;
         this.abortController = new AbortController();
 
+        if (!modelName) {
+            app.showNotification(window.i18n.t('admin.ai_tagger.error_external_model_required'), 'error');
+            return false;
+        }
+
         try {
             const response = await fetch(`/api/ai-tagger/model-status/${encodeURIComponent(modelName)}`);
             if (response.ok) {
@@ -325,6 +332,11 @@ class ModelDownloadModal {
                         this.startDownload();
                     });
                 }
+            } else {
+                const err = await response.json().catch(() => ({}));
+                const detail = typeof err.detail === 'string' ? window.i18n.t(err.detail) : null;
+                app.showNotification(detail || window.i18n.t('notifications.error_occurred'), 'error');
+                return false;
             }
         } catch (e) {
             console.warn('Initial model status check failed:', e);

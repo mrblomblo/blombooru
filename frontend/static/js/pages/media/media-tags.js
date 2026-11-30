@@ -395,9 +395,12 @@ Object.assign(MediaViewer.prototype, {
         if (!btn) return;
 
         try {
-            const downloadModal = new ModelDownloadModal();
-            const isReady = await downloadModal.ensureModelReady(this.wdTaggerSettings.modelName);
-            if (!isReady) return;
+            const needsModelCheck = !this.wdTaggerSettings.externalEnabled || this.wdTaggerSettings.externalProvider === 'blombooru_tagger';
+            if (needsModelCheck) {
+                const downloadModal = new ModelDownloadModal();
+                const isReady = await downloadModal.ensureModelReady(this.wdTaggerSettings.modelName);
+                if (!isReady) return;
+            }
 
             // Model is ready, perform prediction
             await this.performWDPrediction(btn);
@@ -428,7 +431,8 @@ Object.assign(MediaViewer.prototype, {
 
         if (!res.ok) {
             const error = await res.json().catch(() => ({}));
-            throw new Error(error.detail || 'Prediction failed');
+            const detail = typeof error.detail === 'string' ? window.i18n.t(error.detail) : null;
+            throw new Error(detail || window.i18n.t('notifications.error_occurred'));
         }
 
         const reader = res.body.getReader();
@@ -456,7 +460,8 @@ Object.assign(MediaViewer.prototype, {
                 } else if (data.type === 'result') {
                     result = { tags: data.tags || [] };
                 } else if (data.type === 'error') {
-                    throw new Error(data.error || 'Prediction failed');
+                    const detail = typeof data.error === 'string' ? window.i18n.t(data.error) : null;
+                    throw new Error(detail || window.i18n.t('notifications.error_occurred'));
                 }
             }
         };
@@ -504,7 +509,8 @@ Object.assign(MediaViewer.prototype, {
 
                 if (!res.ok) {
                     const error = await res.json().catch(() => ({}));
-                    throw new Error(error.detail || 'Prediction failed');
+                    const detail = typeof error.detail === 'string' ? window.i18n.t(error.detail) : null;
+                    throw new Error(detail || window.i18n.t('notifications.error_occurred'));
                 }
 
                 result = await res.json();

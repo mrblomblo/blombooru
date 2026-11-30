@@ -14,7 +14,9 @@ class BulkWDTaggerModal extends BulkTagModalBase {
             characterThreshold: 0.85,
             hideRatingTags: true,
             characterTagsFirst: true,
-            modelName: 'wd-eva02-large-tagger-v3'
+            modelName: 'wd-eva02-large-tagger-v3',
+            externalEnabled: false,
+            externalProvider: 'blombooru_tagger'
         };
 
         this.useStreaming = true;
@@ -196,14 +198,17 @@ class BulkWDTaggerModal extends BulkTagModalBase {
 
         await this.loadAdminSettings();
 
-        const downloadModal = new ModelDownloadModal({
-            onCancel: () => this.cancel()
-        });
+        const needsModelCheck = !this.settings.externalEnabled || this.settings.externalProvider === 'blombooru_tagger';
+        if (needsModelCheck) {
+            const downloadModal = new ModelDownloadModal({
+                onCancel: () => this.cancel()
+            });
 
-        const isReady = await downloadModal.ensureModelReady(this.settings.modelName);
-        if (this.isCancelled || !isReady) {
-            this.cancel();
-            return this;
+            const isReady = await downloadModal.ensureModelReady(this.settings.modelName);
+            if (this.isCancelled || !isReady) {
+                this.cancel();
+                return this;
+            }
         }
 
         // Model is ready, now display the bulk modal
@@ -459,7 +464,16 @@ class BulkWDTaggerModal extends BulkTagModalBase {
                 const data = await res.json();
                 if (data.general_threshold != null) this.settings.generalThreshold = data.general_threshold;
                 if (data.character_threshold != null) this.settings.characterThreshold = data.character_threshold;
-                if (data.model_name) this.settings.modelName = data.model_name;
+                const ext = data.external || {};
+                this.settings.externalEnabled = Boolean(ext.enabled);
+                this.settings.externalProvider = ext.provider || 'blombooru_tagger';
+                if (this.settings.externalEnabled) {
+                    this.settings.modelName = ext.provider === 'blombooru_tagger'
+                        ? (ext.model_name || '')
+                        : ext.provider;
+                } else if (data.model_name) {
+                    this.settings.modelName = data.model_name;
+                }
             }
         } catch (e) {
             // Non-fatal, keep current defaults
@@ -508,6 +522,10 @@ class BulkWDTaggerModal extends BulkTagModalBase {
                 await this.predictWithStreaming(selectedArray, mediaInfoMap);
             } catch (e) {
                 if (this.isCancelled || e.name === 'AbortError') return;
+                if (e.isServerError) {
+                    this.showError(e.message || window.i18n.t('notifications.error_occurred'));
+                    return;
+                }
                 console.warn('Streaming failed, falling back to batch:', e);
                 // Fallback to batch
                 await this.predictWithBatching(selectedArray, mediaInfoMap);
@@ -564,7 +582,10 @@ class BulkWDTaggerModal extends BulkTagModalBase {
 
         if (!response.ok) {
             const error = await response.json().catch(() => ({}));
-            throw new Error(error.detail || 'Stream request failed');
+            const detail = typeof error.detail === 'string' ? window.i18n.t(error.detail) : null;
+            const err = new Error(detail || window.i18n.t('notifications.error_occurred'));
+            err.isServerError = true;
+            throw err;
         }
 
         const reader = response.body.getReader();
@@ -644,8 +665,10 @@ class BulkWDTaggerModal extends BulkTagModalBase {
         }
 
         if (data.type === 'error' && data.error && !data.media_id) {
-            // Global error
-            throw new Error(data.error);
+            const msg = typeof data.error === 'string' ? window.i18n.t(data.error) : window.i18n.t('notifications.error_occurred');
+            const err = new Error(msg);
+            err.isServerError = true;
+            throw err;
         }
 
         if (data.type === 'frame_progress') {
@@ -764,7 +787,8 @@ class BulkWDTaggerModal extends BulkTagModalBase {
 
                 if (!response.ok) {
                     const error = await response.json().catch(() => ({}));
-                    throw new Error(error.detail || 'Batch prediction failed');
+                    const detail = typeof error.detail === 'string' ? window.i18n.t(error.detail) : null;
+                    throw new Error(detail || window.i18n.t('notifications.error_occurred'));
                 }
 
                 const batchResult = await response.json();
