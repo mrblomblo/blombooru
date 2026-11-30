@@ -605,8 +605,175 @@
     <h2 class="text-base font-bold mb-4 pb-3 border-b">{{ t('admin.ai_tagger.title') }}</h2>
     <p class="text-xs text-secondary mb-4">{{ t('admin.ai_tagger.description') | safe }}</p>
     <form id="ai-tagger-settings-form">
+        <!-- External AI Processing -->
+        <div class="bg p-4 border mb-4">
+            <h3 class="text-sm font-bold mb-1">{{ t('admin.ai_tagger.external_title') }}</h3>
+            <p class="text-xs text-secondary mb-3">{{ t('admin.ai_tagger.external_description') }}</p>
+            <label class="flex items-center gap-2 cursor-pointer" for="wd-external-enabled">
+                <input type="checkbox" id="wd-external-enabled" class="w-4 h-4 shrink-0 accent-primary"
+                    aria-describedby="wd-external-enable-hint" aria-controls="wd-external-panel">
+                <span class="text-xs font-bold">{{ t('admin.ai_tagger.external_enable') }}</span>
+            </label>
+            <p id="wd-external-enable-hint" class="text-xs text-secondary opacity-70 ml-6 mt-1">
+                {{ t('admin.ai_tagger.external_enable_hint') }}
+            </p>
+
+            <div id="wd-external-panel" class="mt-4 pt-4 border-t space-y-4" style="display: none;">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold mb-2">{{ t('common.provider') }}</label>
+                        <div id="wd-external-provider" class="custom-select w-full" data-value="blombooru_tagger">
+                            <button
+                                class="custom-select-trigger w-full flex items-center justify-between gap-3 px-3 py-2 bg border text-xs cursor-pointer focus:outline-none hover:border-primary transition-colors focus:border-primary"
+                                type="button">
+                                <span class="custom-select-value text truncate">
+                                    {{ t('admin.ai_tagger.external_provider_blombooru') }}
+                                </span>
+                                {{ select_arrow_icon(size=12, extra='aria-hidden="true"') }}
+                            </button>
+                            <div
+                                class="custom-select-dropdown bg border border-primary max-h-60 overflow-y-auto shadow-lg">
+                                <div class="custom-select-option px-3 py-2 cursor-pointer hover:surface text-xs selected"
+                                    data-value="blombooru_tagger">
+                                    {{ t('admin.ai_tagger.external_provider_blombooru') }}
+                                </div>
+                                <div class="custom-select-option px-3 py-2 cursor-pointer hover:surface text-xs"
+                                    data-value="danbooru_autotagger">
+                                    {{ t('admin.ai_tagger.external_provider_danbooru') }}
+                                </div>
+                                <div class="custom-select-option px-3 py-2 cursor-pointer hover:surface text-xs"
+                                    data-value="generic">
+                                    {{ t('admin.ai_tagger.external_provider_generic') }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold mb-2" for="wd-external-url">
+                            {{ t('admin.ai_tagger.external_url') }}
+                        </label>
+                        <input type="url" id="wd-external-url" autocorrect="off" autocapitalize="none"
+                            spellcheck="false" aria-describedby="wd-external-url-hint"
+                            placeholder="{{ t('common.url_placeholder') }}"
+                            class="w-full bg px-3 py-2 border text-xs focus:outline-none hover:border-primary transition-colors focus:border-primary">
+                        <p id="wd-external-url-hint" class="text-xs text-secondary mt-1">
+                            {{ t('admin.ai_tagger.external_url_hint') }}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold mb-2" for="wd-external-api-key">
+                            {{ t('admin.settings.booru_config.api_key') }}
+                        </label>
+                        <input type="password" id="wd-external-api-key" autocomplete="new-password" autocorrect="off"
+                            autocapitalize="none" spellcheck="false"
+                            placeholder="{{ t('common.password_placeholder') }}"
+                            class="w-full bg px-3 py-2 border text-xs focus:outline-none hover:border-primary transition-colors focus:border-primary">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold mb-2" for="wd-external-timeout">
+                            {{ t('admin.ai_tagger.external_timeout') }}
+                        </label>
+                        <input type="number" id="wd-external-timeout" min="5" max="600" step="1"
+                            class="w-full bg px-3 py-2 border text-xs focus:outline-none hover:border-primary transition-colors focus:border-primary">
+                    </div>
+                </div>
+
+                <!-- Generic HTTP Options -->
+                <div id="wd-external-generic-options" class="pt-4 border-t space-y-4" style="display: none;">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold mb-2">
+                                {{ t('admin.ai_tagger.external_request_format') }}
+                            </label>
+                            <div id="wd-external-request-format" class="custom-select w-full" data-value="multipart">
+                                <button
+                                    class="custom-select-trigger w-full flex items-center justify-between gap-3 px-3 py-2 bg border text-xs cursor-pointer focus:outline-none hover:border-primary transition-colors focus:border-primary"
+                                    type="button">
+                                    <span class="custom-select-value text truncate">
+                                        {{ t('admin.ai_tagger.external_format_multipart') }}
+                                    </span>
+                                    {{ select_arrow_icon(size=12, extra='aria-hidden="true"') }}
+                                </button>
+                                <div
+                                    class="custom-select-dropdown bg border border-primary max-h-60 overflow-y-auto shadow-lg">
+                                    <div class="custom-select-option px-3 py-2 cursor-pointer hover:surface text-xs selected"
+                                        data-value="multipart">
+                                        {{ t('admin.ai_tagger.external_format_multipart') }}
+                                    </div>
+                                    <div class="custom-select-option px-3 py-2 cursor-pointer hover:surface text-xs"
+                                        data-value="json_base64">
+                                        {{ t('admin.ai_tagger.external_format_json_base64') }}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold mb-2" for="wd-external-image-field">
+                                {{ t('admin.ai_tagger.external_image_field') }}
+                            </label>
+                            <input type="text" id="wd-external-image-field" autocorrect="off" autocapitalize="none"
+                                spellcheck="false" placeholder="file"
+                                class="w-full bg px-3 py-2 border text-xs focus:outline-none hover:border-primary transition-colors focus:border-primary">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold mb-2" for="wd-external-auth-header">
+                                {{ t('admin.ai_tagger.external_auth_header') }}
+                            </label>
+                            <input type="text" id="wd-external-auth-header" autocorrect="off" autocapitalize="none"
+                                spellcheck="false" placeholder="Authorization"
+                                class="w-full bg px-3 py-2 border text-xs focus:outline-none hover:border-primary transition-colors focus:border-primary">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold mb-2" for="wd-external-auth-prefix">
+                                {{ t('admin.ai_tagger.external_auth_prefix') }}
+                            </label>
+                            <input type="text" id="wd-external-auth-prefix" autocorrect="off" autocapitalize="none"
+                                spellcheck="false" placeholder="Bearer"
+                                class="w-full bg px-3 py-2 border text-xs focus:outline-none hover:border-primary transition-colors focus:border-primary">
+                        </div>
+                    </div>
+                    <div id="wd-external-base64-uri-row" style="display: none;">
+                        <label class="flex items-center gap-2 cursor-pointer" for="wd-external-base64-data-uri">
+                            <input type="checkbox" id="wd-external-base64-data-uri"
+                                class="w-4 h-4 shrink-0 accent-primary">
+                            <span class="text-xs font-bold">{{ t('admin.ai_tagger.external_base64_data_uri') }}</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="pt-2">
+                    <label class="flex items-start sm:items-center gap-2 cursor-pointer" for="wd-external-fallback">
+                        <input type="checkbox" id="wd-external-fallback"
+                            class="w-4 h-4 shrink-0 mt-0.5 sm:mt-0 accent-primary"
+                            aria-describedby="wd-external-fallback-hint">
+                        <span class="text-xs font-bold">{{ t('admin.ai_tagger.external_fallback') }}</span>
+                    </label>
+                    <p id="wd-external-fallback-hint" class="text-xs text-secondary opacity-70 ml-6 mt-1">
+                        {{ t('admin.ai_tagger.external_fallback_hint') }}
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" id="wd-external-test-btn" class="btn w-full sm:w-auto px-5 cursor-pointer">
+                        {{ t('common.test_connection') }}
+                    </button>
+                </div>
+
+                <div id="wd-external-test-status" class="text-xs" style="display: none;" role="status"
+                    aria-live="polite"></div>
+
+                <div id="wd-external-offline-notice" class="bg-warning p-3 tag-text text-xs" style="display: none;"
+                    role="status" aria-live="polite">
+                    <strong>{{ t('admin.ai_tagger.external_offline_notice') }}</strong>
+                </div>
+            </div>
+        </div>
+
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-            <div>
+            <div id="wd-model-field">
                 <label class="block text-xs font-bold mb-2">{{ t('common.model') }}</label>
                 <div class="flex items-center gap-2">
                     <div id="wd-model-select" class="custom-select flex-1 min-w-0" data-value="">
@@ -690,7 +857,9 @@
                 <input type="checkbox" id="wd-multi-frame-enabled" class="w-4 h-4 accent-primary">
                 <span class="text-xs font-bold">{{ t('admin.ai_tagger.multi_frame_enable') }}</span>
             </label>
-            <p class="text-xs text-secondary opacity-70 ml-6 mt-1 mb-4">{{ t('admin.ai_tagger.multi_frame_enable_hint') }}</p>
+            <p class="text-xs text-secondary opacity-70 ml-6 mt-1 mb-4">
+                {{ t('admin.ai_tagger.multi_frame_enable_hint') }}
+            </p>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-xs font-bold mb-2" for="wd-multi-frame-max-frames">

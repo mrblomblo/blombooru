@@ -61,6 +61,12 @@
             if (!this.wdModelsMap) {
                 this.wdModelsMap = new Map();
             }
+            if (!this.wdLocalModelsMap) {
+                this.wdLocalModelsMap = new Map();
+            }
+            if (!this.wdExternalModelsMap) {
+                this.wdExternalModelsMap = new Map();
+            }
 
             if (!this.wdParamSelects) {
                 this.wdParamSelects = {};
@@ -76,6 +82,8 @@
                     }
                 }
             }
+
+            this.initWDExternalControls();
 
             if (!this.wdAdvancedEventsBound) {
                 this.wdAdvancedEventsBound = true;
@@ -95,6 +103,284 @@
                 }
 
                 this.initCustomModelUploader();
+            }
+        },
+
+        initWDExternalControls() {
+            const providerEl = document.getElementById('wd-external-provider');
+            if (providerEl && !this.wdExternalProviderSelect) {
+                this.wdExternalProviderSelect = new CustomSelect(providerEl);
+                providerEl.addEventListener('change', () => this.updateExternalModeUI());
+            }
+
+            const formatEl = document.getElementById('wd-external-request-format');
+            if (formatEl && !this.wdExternalFormatSelect) {
+                this.wdExternalFormatSelect = new CustomSelect(formatEl);
+                formatEl.addEventListener('change', () => this._updateExternalGenericFormatUI());
+            }
+
+            if (!this.wdExternalEventsBound) {
+                this.wdExternalEventsBound = true;
+                const enabledEl = document.getElementById('wd-external-enabled');
+                if (enabledEl) {
+                    enabledEl.addEventListener('change', () => this.updateExternalModeUI());
+                }
+                const testConnBtn = document.getElementById('wd-external-test-btn');
+                if (testConnBtn) {
+                    testConnBtn.addEventListener('click', () => this.testExternalConnection());
+                }
+            }
+        },
+
+        _isExternalEnabled() {
+            const el = document.getElementById('wd-external-enabled');
+            return Boolean(el && el.checked);
+        },
+
+        _getExternalProvider() {
+            return this.wdExternalProviderSelect ? this.wdExternalProviderSelect.getValue() : 'blombooru_tagger';
+        },
+
+        _updateExternalGenericFormatUI() {
+            const fmt = this.wdExternalFormatSelect ? this.wdExternalFormatSelect.getValue() : 'multipart';
+            const uriRow = document.getElementById('wd-external-base64-uri-row');
+            if (uriRow) uriRow.style.display = fmt === 'json_base64' ? 'block' : 'none';
+        },
+
+        _rebuildWDModelSelect(modelsMap, preferredModel) {
+            this.wdModelsMap = modelsMap;
+            const modelsList = Array.from(modelsMap.values());
+            const dropdown = document.getElementById('wd-model-dropdown');
+            if (dropdown) {
+                dropdown.innerHTML = '';
+                modelsList.forEach(model => {
+                    const opt = document.createElement('div');
+                    opt.className = 'custom-select-option px-3 py-2 cursor-pointer hover:surface text-xs';
+                    opt.dataset.value = model.id;
+                    opt.dataset.display = model.display_name || model.id;
+                    if (model.is_custom) opt.dataset.icon = 'wrench';
+                    opt.textContent = model.display_name || model.id;
+                    dropdown.appendChild(opt);
+                });
+            }
+
+            const modelSelectEl = document.getElementById('wd-model-select');
+            if (modelSelectEl) {
+                if (this.wdModelSelect) this.wdModelSelect.destroy();
+                this.wdModelSelect = new CustomSelect(modelSelectEl);
+                if (!this.wdModelSelectChangeBound) {
+                    this.wdModelSelectChangeBound = true;
+                    modelSelectEl.addEventListener('change', (e) => {
+                        const val = e.detail?.value || this.wdModelSelect.getValue();
+                        if (this._isExternalEnabled()) {
+                            this.wdExternalModelName = val || '';
+                        } else {
+                            this.wdLocalModelName = val || '';
+                        }
+                        this.onWDModelSelectionChange(val);
+                    });
+                }
+
+                if (preferredModel && modelsMap.has(preferredModel)) {
+                    this.wdModelSelect.setValue(preferredModel, false);
+                } else if (modelsList.length > 0) {
+                    this.wdModelSelect.setValue(modelsList[0].id, false);
+                    if (this._isExternalEnabled()) {
+                        this.wdExternalModelName = modelsList[0].id;
+                    } else {
+                        this.wdLocalModelName = modelsList[0].id;
+                    }
+                } else {
+                    const valEl = modelSelectEl.querySelector('.custom-select-value');
+                    if (valEl) valEl.textContent = preferredModel || '';
+                    modelSelectEl.dataset.value = preferredModel || '';
+                }
+            }
+        },
+
+        async updateExternalModeUI() {
+            const isExternal = this._isExternalEnabled();
+            const provider = this._getExternalProvider();
+            const supportsModels = !isExternal || provider === 'blombooru_tagger';
+
+            const enabledEl = document.getElementById('wd-external-enabled');
+            if (enabledEl) enabledEl.setAttribute('aria-expanded', isExternal ? 'true' : 'false');
+
+            const panel = document.getElementById('wd-external-panel');
+            if (panel) panel.style.display = isExternal ? 'block' : 'none';
+
+            const genericOpts = document.getElementById('wd-external-generic-options');
+            if (genericOpts) genericOpts.style.display = (isExternal && provider === 'generic') ? 'block' : 'none';
+            this._updateExternalGenericFormatUI();
+
+            const offlineNotice = document.getElementById('wd-external-offline-notice');
+            if (offlineNotice) {
+                const showOffline = isExternal && provider === 'blombooru_tagger' && Boolean(this.wdExternalOffline);
+                offlineNotice.style.display = showOffline ? 'block' : 'none';
+            }
+
+            const modelField = document.getElementById('wd-model-field');
+            if (modelField) modelField.style.display = supportsModels ? 'block' : 'none';
+
+            const advDetails = document.getElementById('wd-advanced-details');
+            if (advDetails) advDetails.style.display = supportsModels ? 'block' : 'none';
+
+            if (!supportsModels) {
+                const actionBtn = document.getElementById('wd-model-action-btn');
+                if (actionBtn) actionBtn.style.display = 'none';
+                return;
+            }
+
+            const targetMap = isExternal ? this.wdExternalModelsMap : this.wdLocalModelsMap;
+            const preferred = isExternal ? this.wdExternalModelName : this.wdLocalModelName;
+            this._rebuildWDModelSelect(targetMap, preferred);
+
+            const activeModel = this.wdModelSelect ? this.wdModelSelect.getValue() : preferred;
+            if (activeModel && targetMap.has(activeModel)) {
+                await this.onWDModelSelectionChange(activeModel);
+            } else {
+                const actionBtn = document.getElementById('wd-model-action-btn');
+                if (actionBtn) actionBtn.style.display = 'none';
+                this.wdModelActionState = null;
+            }
+        },
+
+        populateExternalSettings(data) {
+            const ext = data.external || {};
+            const enabledEl = document.getElementById('wd-external-enabled');
+            if (enabledEl) enabledEl.checked = Boolean(ext.enabled);
+
+            if (this.wdExternalProviderSelect && ext.provider) {
+                this.wdExternalProviderSelect.setValue(ext.provider, false);
+            }
+
+            const urlEl = document.getElementById('wd-external-url');
+            if (urlEl) urlEl.value = ext.url || '';
+
+            const keyEl = document.getElementById('wd-external-api-key');
+            if (keyEl) keyEl.value = ext.api_key || '';
+
+            const timeoutEl = document.getElementById('wd-external-timeout');
+            if (timeoutEl) timeoutEl.value = ext.timeout_seconds != null ? ext.timeout_seconds : 60;
+
+            if (this.wdExternalFormatSelect && ext.request_format) {
+                this.wdExternalFormatSelect.setValue(ext.request_format, false);
+            }
+
+            const fieldEl = document.getElementById('wd-external-image-field');
+            if (fieldEl) fieldEl.value = ext.image_field || 'file';
+
+            const headerEl = document.getElementById('wd-external-auth-header');
+            if (headerEl) headerEl.value = ext.auth_header || 'Authorization';
+
+            const prefixEl = document.getElementById('wd-external-auth-prefix');
+            if (prefixEl) prefixEl.value = ext.auth_prefix !== undefined ? ext.auth_prefix : 'Bearer';
+
+            const dataUriEl = document.getElementById('wd-external-base64-data-uri');
+            if (dataUriEl) dataUriEl.checked = Boolean(ext.base64_data_uri);
+
+            const fallbackEl = document.getElementById('wd-external-fallback');
+            if (fallbackEl) fallbackEl.checked = Boolean(ext.fallback_to_local);
+
+            this.wdExternalModelName = ext.model_name || '';
+            this.wdSavedExternalUrl = ext.url || '';
+            this.wdSavedExternalEnabled = Boolean(ext.enabled);
+            this.wdExternalOffline = Boolean(data.external_offline);
+
+            this.wdExternalModelsMap.clear();
+            const extModels = Array.isArray(data.external_models) ? data.external_models : [];
+            extModels.forEach(m => {
+                if (m && m.id) this.wdExternalModelsMap.set(m.id, m);
+            });
+        },
+
+        collectExternalFormValues() {
+            const isExternal = this._isExternalEnabled();
+            const provider = this._getExternalProvider();
+            const urlEl = document.getElementById('wd-external-url');
+            const keyEl = document.getElementById('wd-external-api-key');
+            const timeoutEl = document.getElementById('wd-external-timeout');
+            const fieldEl = document.getElementById('wd-external-image-field');
+            const headerEl = document.getElementById('wd-external-auth-header');
+            const prefixEl = document.getElementById('wd-external-auth-prefix');
+            const dataUriEl = document.getElementById('wd-external-base64-data-uri');
+            const fallbackEl = document.getElementById('wd-external-fallback');
+
+            const selectedModel = isExternal && provider === 'blombooru_tagger'
+                ? ((this.wdModelSelect ? this.wdModelSelect.getValue() : '') || this.wdExternalModelName || '')
+                : (this.wdExternalModelName || '');
+
+            return {
+                enabled: isExternal,
+                provider,
+                url: urlEl ? urlEl.value.trim() : '',
+                api_key: keyEl ? keyEl.value : '',
+                auth_header: headerEl ? headerEl.value.trim() || 'Authorization' : 'Authorization',
+                auth_prefix: prefixEl ? prefixEl.value.trim() : 'Bearer',
+                request_format: this.wdExternalFormatSelect ? this.wdExternalFormatSelect.getValue() : 'multipart',
+                image_field: fieldEl ? fieldEl.value.trim() || 'file' : 'file',
+                base64_data_uri: dataUriEl ? dataUriEl.checked : false,
+                model_name: selectedModel,
+                timeout_seconds: clampNumber(timeoutEl ? timeoutEl.value : '', { type: 'int', min: 5, max: 600, fallback: 60 }),
+                fallback_to_local: fallbackEl ? fallbackEl.checked : false
+            };
+        },
+
+        async testExternalConnection() {
+            const btn = document.getElementById('wd-external-test-btn');
+            const statusEl = document.getElementById('wd-external-test-status');
+            if (!btn || !statusEl) return;
+
+            const extPayload = this.collectExternalFormValues();
+            const origText = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = window.i18n.t('admin.actions.testing');
+
+            try {
+                const res = await fetch('/api/ai-tagger/external/test-connection', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(extPayload)
+                });
+                const data = await res.json().catch(() => ({}));
+
+                statusEl.innerHTML = '';
+                statusEl.style.display = 'block';
+
+                if (res.ok && data.success) {
+                    const details = [];
+                    if (data.latency_ms != null) {
+                        details.push(window.i18n.t('admin.ai_tagger.external_test_latency', { ms: data.latency_ms }));
+                    }
+                    if (data.worker_info?.provider) {
+                        details.push(String(data.worker_info.provider));
+                    }
+                    if (data.detected_format && data.provider !== 'blombooru_tagger') {
+                        details.push(window.i18n.t('admin.ai_tagger.external_test_format', { format: data.detected_format }));
+                    }
+                    if (Array.isArray(data.remote_models) && data.provider === 'blombooru_tagger') {
+                        details.push(window.i18n.t('admin.ai_tagger.external_test_models', { count: data.remote_models.length }));
+                        this.wdExternalModelsMap.clear();
+                        data.remote_models.forEach(m => {
+                            if (m && m.id) this.wdExternalModelsMap.set(m.id, m);
+                        });
+                        this.wdExternalOffline = false;
+                        await this.updateExternalModeUI();
+                    }
+
+                    const baseMsg = window.i18n.t(data.message_key || 'common.connection_successful');
+                    const fullMsg = details.length > 0 ? `${baseMsg} (${details.join(', ')})` : baseMsg;
+                    statusEl.innerHTML = `<div class="bg-success p-3 tag-text"><strong>${escapeHtml(fullMsg)}</strong></div>`;
+                } else {
+                    const errMsg = window.i18n.t(data.message_key || data.detail || 'common.connection_failed');
+                    statusEl.innerHTML = `<div class="bg-danger p-3 tag-text"><strong>${escapeHtml(window.i18n.t('common.error'))}:</strong> ${escapeHtml(errMsg)}</div>`;
+                }
+            } catch (e) {
+                statusEl.style.display = 'block';
+                statusEl.innerHTML = `<div class="bg-danger p-3 tag-text"><strong>${escapeHtml(window.i18n.t('common.error'))}:</strong> ${escapeHtml(window.i18n.t('common.network_error'))}</div>`;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = origText;
             }
         },
 
@@ -198,17 +484,33 @@
             const multiFrameMaxEl = document.getElementById('wd-multi-frame-max-frames');
             const multiFrameConsistencyEl = document.getElementById('wd-multi-frame-consistency');
 
-            return {
-                model_name: modelName,
+            const external = this.collectExternalFormValues();
+            const isExternal = external.enabled;
+            const supportsModels = !isExternal || external.provider === 'blombooru_tagger';
+
+            const payload = {
                 general_threshold: clampNumber(generalEl ? generalEl.value : '', { min: 0.0, max: 1.0, fallback: 0.35 }),
                 character_threshold: clampNumber(charEl ? charEl.value : '', { min: 0.0, max: 1.0, fallback: 0.85 }),
                 blacklisted_tags: blacklistedTags,
                 blacklisted_categories: blacklistedCategories,
-                inference_config: inferenceConfig,
                 multi_frame_enabled: multiFrameEnabledEl ? multiFrameEnabledEl.checked : true,
                 multi_frame_max_frames: Math.round(clampNumber(multiFrameMaxEl ? multiFrameMaxEl.value : '', { min: 1, max: 32, fallback: 12 })),
-                multi_frame_consistency: Math.round(clampNumber(multiFrameConsistencyEl ? multiFrameConsistencyEl.value : '', { min: 1, max: 100, fallback: 30 }))
+                multi_frame_consistency: Math.round(clampNumber(multiFrameConsistencyEl ? multiFrameConsistencyEl.value : '', { min: 1, max: 100, fallback: 30 })),
+                external
             };
+
+            if (supportsModels) {
+                payload.inference_config = inferenceConfig;
+                if (!isExternal) {
+                    payload.model_name = modelName;
+                } else {
+                    payload.model_name = external.model_name || '';
+                }
+            } else {
+                payload.model_name = external.provider;
+            }
+
+            return payload;
         },
 
         populateMultiFrameSettings(data) {
@@ -254,40 +556,10 @@
                     }
                 });
 
-                this.wdModelsMap.clear();
+                this.wdLocalModelsMap.clear();
                 const modelsList = Array.isArray(data.models) ? data.models : [];
-                modelsList.forEach(m => this.wdModelsMap.set(m.id, m));
-
-                const dropdown = document.getElementById('wd-model-dropdown');
-                if (dropdown) {
-                    dropdown.innerHTML = '';
-                    modelsList.forEach(model => {
-                        const opt = document.createElement('div');
-                        opt.className = 'custom-select-option px-3 py-2 cursor-pointer hover:surface text-xs';
-                        opt.dataset.value = model.id;
-                        opt.dataset.display = model.display_name || model.id;
-                        if (model.is_custom) opt.dataset.icon = 'wrench';
-                        opt.textContent = model.display_name || model.id;
-                        dropdown.appendChild(opt);
-                    });
-                }
-
-                const modelSelectEl = document.getElementById('wd-model-select');
-                if (modelSelectEl) {
-                    if (this.wdModelSelect) this.wdModelSelect.destroy();
-                    this.wdModelSelect = new CustomSelect(modelSelectEl);
-                    if (!this.wdModelSelectChangeBound) {
-                        this.wdModelSelectChangeBound = true;
-                        modelSelectEl.addEventListener('change', (e) => {
-                            this.onWDModelSelectionChange(e.detail?.value || this.wdModelSelect.getValue());
-                        });
-                    }
-                    if (data.model_name && this.wdModelsMap.has(data.model_name)) {
-                        this.wdModelSelect.setValue(data.model_name, false);
-                    } else if (modelsList.length > 0) {
-                        this.wdModelSelect.setValue(modelsList[0].id, false);
-                    }
-                }
+                modelsList.forEach(m => this.wdLocalModelsMap.set(m.id, m));
+                this.wdLocalModelName = data.model_name || (modelsList[0]?.id || '');
 
                 const actionBtn = document.getElementById('wd-model-action-btn');
                 if (actionBtn && !this.wdModelActionBtnBound) {
@@ -295,10 +567,8 @@
                     actionBtn.addEventListener('click', () => this.handleWDModelAction());
                 }
 
-                const initialModel = this.wdModelSelect ? this.wdModelSelect.getValue() : data.model_name;
-                if (initialModel) {
-                    await this.onWDModelSelectionChange(initialModel);
-                }
+                this.populateExternalSettings(data);
+                await this.updateExternalModeUI();
             } catch (e) {
                 console.error('Error loading AI Tagger settings:', e);
             }
@@ -330,6 +600,16 @@
                 btn.style.display = 'none';
                 this.wdModelActionState = null;
                 return;
+            }
+
+            if (this._isExternalEnabled()) {
+                const urlEl = document.getElementById('wd-external-url');
+                const currentUrl = urlEl ? urlEl.value.trim() : '';
+                if (!this.wdSavedExternalEnabled || this.wdSavedExternalUrl !== currentUrl) {
+                    btn.style.display = 'none';
+                    this.wdModelActionState = null;
+                    return;
+                }
             }
 
             try {
@@ -637,7 +917,8 @@
                         app.showNotification(body.warnings.join(' '), 'warning');
                     }
                 } else {
-                    app.showNotification(body.detail || window.i18n.t('notifications.upload_failed'), 'error');
+                    const detail = typeof body.detail === 'string' ? window.i18n.t(body.detail) : null;
+                    app.showNotification(detail || window.i18n.t('notifications.upload_failed'), 'error');
                 }
             });
 
@@ -655,14 +936,39 @@
             if (!testBtn) return;
 
             const payload = this.collectClampedWDFormValues();
-            if (!payload.model_name) return;
+            const ext = payload.external || {};
 
-            const meta = this.wdModelsMap.get(payload.model_name);
-            if (!meta?.is_custom) {
-                const downloadModal = new ModelDownloadModal();
-                const isReady = await downloadModal.ensureModelReady(payload.model_name);
-                if (!isReady) return;
-                await this.updateWDModelActionBtn(payload.model_name);
+            if (ext.enabled) {
+                if (!ext.url) {
+                    this.renderWDTestResult(null, window.i18n.t('admin.ai_tagger.error_external_invalid_url'));
+                    return;
+                }
+                if (ext.provider === 'blombooru_tagger' && !payload.model_name) {
+                    this.renderWDTestResult(null, window.i18n.t('admin.ai_tagger.error_external_model_required'));
+                    return;
+                }
+                if (
+                    ext.provider === 'blombooru_tagger' &&
+                    this.wdSavedExternalEnabled &&
+                    this.wdSavedExternalUrl === ext.url
+                ) {
+                    const meta = this.wdModelsMap.get(payload.model_name);
+                    if (meta && !meta.is_custom && !meta.is_downloaded) {
+                        const downloadModal = new ModelDownloadModal();
+                        const isReady = await downloadModal.ensureModelReady(payload.model_name);
+                        if (!isReady) return;
+                        await this.updateWDModelActionBtn(payload.model_name);
+                    }
+                }
+            } else {
+                if (!payload.model_name) return;
+                const meta = this.wdModelsMap.get(payload.model_name);
+                if (!meta?.is_custom) {
+                    const downloadModal = new ModelDownloadModal();
+                    const isReady = await downloadModal.ensureModelReady(payload.model_name);
+                    if (!isReady) return;
+                    await this.updateWDModelActionBtn(payload.model_name);
+                }
             }
 
             const origText = testBtn.textContent;
@@ -677,7 +983,8 @@
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) {
-                    throw new Error(data.detail || window.i18n.t('notifications.error_occurred'));
+                    const detail = typeof data.detail === 'string' ? window.i18n.t(data.detail) : null;
+                    throw new Error(detail || window.i18n.t('notifications.error_occurred'));
                 }
                 this.renderWDTestResult(data, null);
             } catch (e) {
@@ -746,18 +1053,28 @@
 
             const metaGrid = document.createElement('div');
             metaGrid.className = 'flex flex-wrap gap-2 text-[11px] font-mono text-secondary';
-            [
-                `model=${data.display_name || data.model_used}`,
-                `time=${data.inference_time_ms}ms`,
-                `provider=${data.provider || 'CPUExecutionProvider'}`,
-                `general_threshold=${eff.general_threshold}`,
-                `character_threshold=${eff.character_threshold}`,
-                `batch_size=${inf.batch_size}`,
-                `temperature=${inf.temperature}`,
-                `input_size=${inf.input_size}`,
-                `input_layout=${inf.input_layout}`,
-                `output_activation=${data.resolved_activation || inf.output_activation}`
-            ].forEach(item => {
+            const isThirdPartyExternal = Boolean(data.is_external) && data.external_provider !== 'blombooru_tagger';
+            const metaPills = isThirdPartyExternal
+                ? [
+                    `provider=${data.external_provider || data.provider}`,
+                    `time=${data.inference_time_ms}ms`,
+                    ...(data.detected_format ? [`format=${data.detected_format}`] : []),
+                    `general_threshold=${eff.general_threshold}`,
+                    `character_threshold=${eff.character_threshold}`
+                ]
+                : [
+                    `model=${data.display_name || data.model_used}`,
+                    `time=${data.inference_time_ms}ms`,
+                    `provider=${data.provider || 'CPUExecutionProvider'}`,
+                    `general_threshold=${eff.general_threshold}`,
+                    `character_threshold=${eff.character_threshold}`,
+                    `batch_size=${inf.batch_size}`,
+                    `temperature=${inf.temperature}`,
+                    `input_size=${inf.input_size}`,
+                    `input_layout=${inf.input_layout}`,
+                    `output_activation=${data.resolved_activation || inf.output_activation}`
+                ];
+            metaPills.forEach(item => {
                 const pill = document.createElement('span');
                 pill.className = 'px-2 py-0.5 surface border';
                 pill.textContent = item;
@@ -836,17 +1153,20 @@
 
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
-                    throw new Error(err.detail || window.i18n.t('notifications.admin.error_saving_settings'));
+                    const detail = typeof err.detail === 'string' ? window.i18n.t(err.detail) : null;
+                    throw new Error(detail || window.i18n.t('notifications.admin.error_saving_settings'));
                 }
 
                 const savedData = await res.json();
                 if (Array.isArray(savedData.models)) {
-                    savedData.models.forEach(m => this.wdModelsMap.set(m.id, m));
-                    if (payload.model_name && this.wdModelsMap.has(payload.model_name)) {
-                        const updatedMeta = this.wdModelsMap.get(payload.model_name);
-                        this.populateWDAdvancedParams(updatedMeta.effective_config, Boolean(updatedMeta.fixed_batch_one));
-                    }
+                    this.wdLocalModelsMap.clear();
+                    savedData.models.forEach(m => this.wdLocalModelsMap.set(m.id, m));
                 }
+                if (savedData.model_name) {
+                    this.wdLocalModelName = savedData.model_name;
+                }
+                this.populateExternalSettings(savedData);
+                await this.updateExternalModeUI();
 
                 const generalEl = document.getElementById('wd-general-threshold');
                 if (generalEl && savedData.general_threshold != null) generalEl.value = savedData.general_threshold;
