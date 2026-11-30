@@ -26,6 +26,14 @@ async def get_settings(current_user: User = Depends(require_admin_mode)):
         safe_settings["redis"] = {**safe_settings["redis"], "password": "***"}
     if "shared_tags" in safe_settings:
         safe_settings["shared_tags"] = {**safe_settings["shared_tags"], "password": "***"}
+    if "wd_tagger" in safe_settings and isinstance(safe_settings["wd_tagger"], dict):
+        wd_copy = dict(safe_settings["wd_tagger"])
+        if isinstance(wd_copy.get("external"), dict):
+            ext_copy = dict(wd_copy["external"])
+            if ext_copy.get("api_key"):
+                ext_copy["api_key"] = "***"
+            wd_copy["external"] = ext_copy
+        safe_settings["wd_tagger"] = wd_copy
     safe_settings.pop("secret_key", None)
     safe_settings["custom_background"] = settings.CUSTOM_BACKGROUND
     return safe_settings
@@ -68,6 +76,11 @@ async def update_settings(
     
     if "shared_tags" in update_dict and update_dict["shared_tags"].get("password") == "***":
         update_dict["shared_tags"]["password"] = settings.SHARED_TAG_DB_PASSWORD
+
+    if "wd_tagger" in update_dict and isinstance(update_dict["wd_tagger"], dict):
+        ext_upd = update_dict["wd_tagger"].get("external")
+        if isinstance(ext_upd, dict) and ext_upd.get("api_key") == "***":
+            ext_upd["api_key"] = (settings.WD_TAGGER_SETTINGS.get("external") or {}).get("api_key", "")
 
     custom_bg_updated = "custom_background" in update_dict
     if custom_bg_updated:

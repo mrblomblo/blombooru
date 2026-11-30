@@ -4,8 +4,15 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from ..auth import require_admin_mode
+from ..config import settings
 from ..models import User
-from ..services.wd_tagger import WDTagger, ai_tagger_job_manager
+from ..services.wd_tagger import (
+    ExternalTaggerConfigError,
+    PROVIDER_BLOMBOORU_TAGGER,
+    WDTagger,
+    ai_tagger_job_manager,
+    validate_external_url,
+)
 from .ai_tagger import DEFAULT_MODEL_NAME
 
 router = APIRouter(prefix="/api/ai-tagger/jobs", tags=["ai-tagger"])
@@ -33,15 +40,29 @@ async def create_background_job(
     current_user: User = Depends(require_admin_mode),
 ):
     """Create and enqueue a new AI tagger background job."""
-    if not WDTagger.is_valid_model(req.model_name):
-        raise HTTPException(status_code=400, detail="admin.ai_tagger.error_unknown_model")
-    if not WDTagger.is_model_downloaded(req.model_name):
-        raise HTTPException(status_code=400, detail="admin.ai_tagger.error_model_not_downloaded")
+    ext = (settings.WD_TAGGER_SETTINGS or {}).get("external") or {}
+    if ext.get("enabled"):
+        try:
+            validate_external_url(ext.get("url") or "")
+        except ExternalTaggerConfigError as e:
+            raise HTTPException(status_code=400, detail=e.message_key)
+        provider = ext.get("provider") or PROVIDER_BLOMBOORU_TAGGER
+        effective_model = (req.model_name or "").strip() if provider == PROVIDER_BLOMBOORU_TAGGER else provider
+        if provider == PROVIDER_BLOMBOORU_TAGGER and not effective_model:
+            effective_model = (ext.get("model_name") or "").strip()
+        if provider == PROVIDER_BLOMBOORU_TAGGER and not effective_model:
+            raise HTTPException(status_code=400, detail="admin.ai_tagger.error_external_model_required")
+    else:
+        effective_model = req.model_name
+        if not WDTagger.is_valid_model(effective_model):
+            raise HTTPException(status_code=400, detail="admin.ai_tagger.error_unknown_model")
+        if not WDTagger.is_model_downloaded(effective_model):
+            raise HTTPException(status_code=400, detail="admin.ai_tagger.error_model_not_downloaded")
     if not req.media_ids:
         raise HTTPException(status_code=400, detail="bulk_modal.manual.empty_message")
 
     snapshot = ai_tagger_job_manager.build_settings_snapshot(
-        model_name=req.model_name,
+        model_name=effective_model,
         general_threshold=req.general_threshold,
         character_threshold=req.character_threshold,
         hide_rating_tags=req.hide_rating_tags,
