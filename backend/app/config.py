@@ -110,7 +110,22 @@ class Settings:
                 "model_name": "wd-eva02-large-tagger-v3",
                 "blacklisted_tags": [],
                 "blacklisted_categories": [],
-                "model_settings": {}
+                "model_settings": {},
+                "external": {
+                    "enabled": False,
+                    "provider": "blombooru_tagger",
+                    "url": "",
+                    "api_key": "",
+                    "auth_header": "Authorization",
+                    "auth_prefix": "Bearer",
+                    "request_format": "multipart",
+                    "image_field": "file",
+                    "base64_data_uri": False,
+                    "model_name": "",
+                    "model_settings": {},
+                    "timeout_seconds": 60,
+                    "fallback_to_local": False
+                }
             },
             "custom_background": {
                 "enabled": False,
@@ -337,7 +352,22 @@ class Settings:
 
     @property
     def WD_TAGGER_SETTINGS(self) -> dict:
-        """Get WD tagger settings (thresholds, model name, and per-model overrides)."""
+        """Get WD tagger settings (thresholds, model name, per-model overrides, and external config)."""
+        ext_defaults = {
+            "enabled": False,
+            "provider": "blombooru_tagger",
+            "url": "",
+            "api_key": "",
+            "auth_header": "Authorization",
+            "auth_prefix": "Bearer",
+            "request_format": "multipart",
+            "image_field": "file",
+            "base64_data_uri": False,
+            "model_name": "",
+            "model_settings": {},
+            "timeout_seconds": 60,
+            "fallback_to_local": False,
+        }
         defaults = {
             "general_threshold": 0.35,
             "character_threshold": 0.85,
@@ -348,11 +378,17 @@ class Settings:
             "multi_frame_enabled": True,
             "multi_frame_max_frames": 12,
             "multi_frame_consistency": 30,
+            "external": ext_defaults,
         }
         saved = self.file_settings.get("wd_tagger") or self.settings.get("wd_tagger", {})
         merged = {**defaults, **(saved if isinstance(saved, dict) else {})}
         if not isinstance(merged.get("model_settings"), dict):
             merged["model_settings"] = {}
+        raw_ext = merged.get("external")
+        ext = {**ext_defaults, **(raw_ext if isinstance(raw_ext, dict) else {})}
+        if not isinstance(ext.get("model_settings"), dict):
+            ext["model_settings"] = {}
+        merged["external"] = ext
         return merged
 
     @property

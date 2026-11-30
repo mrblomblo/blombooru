@@ -185,3 +185,91 @@ def _aggregate_rating(tag_data: dict, scores: np.ndarray, num_scores: int) -> Op
         return None
     _, _, best_idx, best_conf = max(candidates, key=lambda c: (c[0], c[1]))
     return {"name": names[best_idx], "category": "rating", "confidence": best_conf}
+
+def aggregate_external_frame_tags(
+    frame_tag_lists: List[List[Dict[str, Any]]],
+    general_threshold: float,
+    character_threshold: float,
+    consistency: float,
+    hide_rating_tags: bool,
+    character_tags_first: bool,
+) -> List[Dict[str, Any]]:
+    """Combine per-frame external tag lists using the same consistency and rating rules as local inference."""
+    num_frames = len(frame_tag_lists)
+    if num_frames == 0:
+        return []
+
+    category_order = ["character", "copyright", "artist", "general", "meta", "rating"]
+    min_hits = 1 if num_frames == 1 else required_frame_hits(num_frames, consistency)
+
+    # Track per-tag passing scores across frames: (category, lower_name) -> {name, scores, rating}
+    buckets: Dict[tuple, Dict[str, Any]] = {}
+    rating_buckets: Dict[str, Dict[str, Any]] = {}
+
+    for frame_tags in frame_tag_lists:
+        seen_in_frame = set()
+        for tag in frame_tags or []:
+            name = (tag.get("name") or "").strip()
+            if not name:
+                continue
+            category = (tag.get("category") or "general").strip().lower()
+            conf = float(tag.get("confidence", 1.0))
+
+            if category == "rating":
+                if hide_rating_tags or conf <= RATING_THRESHOLD:
+                    continue
+                rkey = name.lower()
+                if ("rating", rkey) in seen_in_frame:
+                    continue
+                seen_in_frame.add(("rating", rkey))
+                rb = rating_buckets.setdefault(rkey, {"name": name, "scores": []})
+                rb["scores"].append(conf)
+                continue
+
+            threshold = character_threshold if category == "character" else general_threshold
+            if conf < threshold:
+                continue
+
+            key = (category, name.lower())
+            if key in seen_in_frame:
+                continue
+            seen_in_frame.add(key)
+            entry = buckets.setdefault(key, {"name": name, "category": category, "scores": []})
+            entry["scores"].append(conf)
+
+    grouped: Dict[str, List[Dict[str, Any]]] = {}
+    for (category, _), entry in buckets.items():
+        hits_needed = 1 if category == "character" else min_hits
+        scores = entry["scores"]
+        if len(scores) < hits_needed:
+            continue
+        mean_conf = float(sum(scores) / len(scores))
+        grouped.setdefault(category, []).append({
+            "name": entry["name"],
+            "category": category,
+            "confidence": mean_conf,
+        })
+
+    if not hide_rating_tags and rating_buckets:
+        candidates = []
+        for rb in rating_buckets.values():
+            severity = _rating_severity(rb["name"])
+            peak = max(rb["scores"])
+            mean_conf = float(sum(rb["scores"]) / len(rb["scores"]))
+            candidates.append((severity if severity is not None else -1, peak, rb["name"], mean_conf))
+        _, _, best_name, best_conf = max(candidates, key=lambda c: (c[0], c[1]))
+        grouped["rating"] = [{"name": best_name, "category": "rating", "confidence": best_conf}]
+
+    if character_tags_first:
+        results: List[Dict[str, Any]] = []
+        for cat in category_order:
+            if cat in grouped:
+                results.extend(sorted(grouped[cat], key=lambda x: x["confidence"], reverse=True))
+        for cat, cat_tags in grouped.items():
+            if cat not in category_order:
+                results.extend(sorted(cat_tags, key=lambda x: x["confidence"], reverse=True))
+        return results
+
+    results = [tag for cat_tags in grouped.values() for tag in cat_tags]
+    results.sort(key=lambda x: x["confidence"], reverse=True)
+    return results
