@@ -1,11 +1,11 @@
 ## AI Tagger
 
 > [!NOTE]
-> Last updated: `November 29, 2026`
+> Last updated: `November 30, 2026`
 
 **Base path:** `/api/ai-tagger`
 
-Uses tagger models to suggest tags for images, animations, and videos (with optional multi-frame sampling). The `GET /api/ai-tagger/status` endpoint is public; all others require `require_admin_mode`.
+Uses tagger models to suggest tags for images, animations, and videos (with optional multi-frame sampling). Supports both local ONNX execution and offloading inference over HTTP to an external AI tagger server (see [External AI Tagger](/docs/External%20AI%20Tagger.md)). The `GET /api/ai-tagger/status` endpoint is public; all others require `require_admin_mode`.
 
 ### Available models
 
@@ -18,7 +18,7 @@ Uses tagger models to suggest tags for images, animations, and videos (with opti
 | `wd-convnext-tagger-v3` | ~350 MB | 2 | 5 | 1 |
 | `wd-vit-tagger-v3` | ~350 MB | 1 (Fastest) | 6 (Least accurate) | 10 |
 
-Custom models uploaded via `POST /api/ai-tagger/custom-models` receive IDs prefixed with `custom_` and appear alongside built-in models.
+Custom models uploaded via `POST /api/ai-tagger/custom-models` receive IDs prefixed with `custom:` and appear alongside built-in models.
 
 ---
 
@@ -37,11 +37,13 @@ GET /api/ai-tagger/status
   "available": true,
   "loaded": false,
   "current_model": null,
-  "available_models": ["wd-eva02-large-tagger-v3", "..."]
+  "available_models": ["wd-eva02-large-tagger-v3", "..."],
+  "external_enabled": false,
+  "external_provider": "blombooru_tagger"
 }
 ```
 
-`available: false` means the optional dependencies are not installed.
+`available: false` means local dependencies are not installed and external processing is disabled.
 
 ---
 
@@ -85,7 +87,7 @@ GET /api/ai-tagger/models
 GET /api/ai-tagger/settings
 ```
 
-**Response:** Current saved settings (`general_threshold`, `character_threshold`, `model_name`, `blacklisted_tags`, `blacklisted_categories`, `model_settings`, `multi_frame_enabled`, `multi_frame_max_frames`, `multi_frame_consistency`), `available_models`, and `models`.
+**Response:** Current saved settings (`general_threshold`, `character_threshold`, `model_name`, `blacklisted_tags`, `blacklisted_categories`, `model_settings`, `multi_frame_enabled`, `multi_frame_max_frames`, `multi_frame_consistency`, `external`), `available_models`, `models`, `external_models`, `external_offline`, and `external_error`. `external.api_key` is masked as `"***"` when set alongside `external.has_api_key`.
 
 ---
 
@@ -117,11 +119,64 @@ Content-Type: application/json
   },
   "multi_frame_enabled": true,
   "multi_frame_max_frames": 12,
-  "multi_frame_consistency": 30
+  "multi_frame_consistency": 30,
+  "external": {
+    "enabled": false,
+    "provider": "blombooru_tagger",
+    "url": "http://192.168.1.50:8080",
+    "api_key": "***",
+    "auth_header": "Authorization",
+    "auth_prefix": "Bearer",
+    "request_format": "multipart",
+    "image_field": "file",
+    "base64_data_uri": false,
+    "model_name": "wd-eva02-large-tagger-v3",
+    "timeout_seconds": 60,
+    "fallback_to_local": false
+  }
 }
 ```
 
-Also accepts `POST /api/ai-tagger/settings`. All fields are optional and clamped to safe bounds. Persisted to `settings.json` (and custom model overrides to `data/custom_models/custom_models.json`).
+Also accepts `POST /api/ai-tagger/settings`. All fields are optional and clamped to safe bounds. Passing `"***"` for `external.api_key` preserves the stored key. Local `model_name` and `external.model_name` are stored independently, and settings can be saved while the external server is offline.
+
+---
+
+### Test external tagger connection
+
+Requires `require_admin_mode`. Probes a live (unsaved) or saved external AI tagger configuration. Passing `"***"` for `api_key` reuses the stored key.
+
+```
+POST /api/ai-tagger/external/test-connection
+Content-Type: application/json
+
+{
+  "provider": "blombooru_tagger",
+  "url": "http://192.168.1.50:8080",
+  "api_key": "***",
+  "timeout_seconds": 60
+}
+```
+
+**Response:**
+
+```json
+{
+  "success": true,
+  "provider": "blombooru_tagger",
+  "latency_ms": 14.2,
+  "worker_info": {
+    "status": "ok",
+    "version": "1.0.0",
+    "provider": "CUDAExecutionProvider",
+    "loaded_model": "wd-eva02-large-tagger-v3"
+  },
+  "remote_models": [ /* ModelDescriptor[] */ ],
+  "detected_format": "blombooru_v1",
+  "message_key": "common.connection_successful"
+}
+```
+
+On failure, returns `{ "success": false, "provider": "...", "message_key": "admin.ai_tagger.error_external_unreachable", "error": "..." }`.
 
 ---
 
@@ -159,11 +214,12 @@ Content-Type: application/json
   "character_tags_first": true,
   "blacklisted_tags": [],
   "blacklisted_categories": [],
-  "inference_config": { /* optional ModelInferenceConfig overrides */ }
+  "inference_config": { /* optional ModelInferenceConfig overrides */ },
+  "external": { /* optional live ExternalSettingsPayload overrides */ }
 }
 ```
 
-**Response:** Returns `success`, `model_used`, `display_name`, `is_custom`, `inference_time_ms`, `provider`, `resolved_activation`, `model_info`, `effective_settings`, `raw_matched_count`, `tags`, `top_raw_tags`, and `warnings`.
+**Response:** Returns `success`, `model_used`, `display_name`, `is_custom`, `inference_time_ms`, `provider`, `resolved_activation`, `model_info`, `effective_settings`, `raw_matched_count`, `tags`, `top_raw_tags`, and `warnings` (plus `is_external`, `external_provider`, and `detected_format` when testing an external provider).
 
 ---
 
