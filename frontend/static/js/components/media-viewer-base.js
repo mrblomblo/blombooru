@@ -173,11 +173,12 @@ class MediaViewerBase {
                 <div class="tag-category">
                     <h4>${category}</h4>
                     <div class="tag-list">
-                        ${tags.map(tag =>
-                clickable
-                    ? `<a href="/?q=${encodeURIComponent(tag.name)}" class="tag ${category} tag-text" data-tag-rating="${tag.rating || 'none'}">${tag.name}</a>`
-                    : `<span class="tag ${category} tag-text" data-tag-rating="${tag.rating || 'none'}">${tag.name}</span>`
-            ).join('')}
+                        ${tags.map(tag => {
+                const tagIdAttr = tag.id != null ? ` data-tag-id="${escapeHtml(String(tag.id))}"` : '';
+                return clickable
+                    ? `<a href="/?q=${encodeURIComponent(tag.name)}" class="tag ${category} tag-text"${tagIdAttr} data-tag-rating="${tag.rating || 'none'}">${tag.name}</a>`
+                    : `<span class="tag ${category} tag-text"${tagIdAttr} data-tag-rating="${tag.rating || 'none'}">${tag.name}</span>`;
+            }).join('')}
                     </div>
                 </div>
             `;

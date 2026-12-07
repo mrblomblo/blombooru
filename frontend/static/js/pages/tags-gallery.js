@@ -351,6 +351,7 @@ class TagsGallery extends BaseGallery {
         const card = document.createElement('div');
         card.className = 'surface border tag-card relative transition-colors';
         card.dataset.id = tagId;
+        card.dataset.tagId = tagId;
         card.dataset.tagName = tag.name;
         card.dataset.tagRating = tag.rating || 'none';
 
@@ -377,6 +378,7 @@ class TagsGallery extends BaseGallery {
         const tagLink = document.createElement('a');
         tagLink.href = `/?q=${encodeURIComponent(tag.name)}`;
         tagLink.className = `tag ${safeCat} tag-text text-xs px-2.5 py-0.5 font-medium hover:opacity-80 transition-opacity truncate tag-name-link`;
+        tagLink.dataset.tagId = tagId;
         tagLink.dataset.tagRating = tag.rating || 'none';
         tagLink.textContent = tag.name;
 

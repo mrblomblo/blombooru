@@ -338,9 +338,10 @@ class TagAutocomplete {
 
         if (hasResults) {
             html = suggestions.map((tag, index) => {
+                const tagIdAttr = tag.id != null ? ` data-tag-id="${escapeHtml(String(tag.id))}"` : '';
                 if (tag.is_alias) {
                     return `
-                    <div class="tag-suggestion tag-alias-info" data-index="${index}" data-name="${escapeHtml(tag.name)}" data-tag-rating="${escapeHtml(tag.rating || 'none')}">
+                    <div class="tag-suggestion tag-alias-info" data-index="${index}" data-name="${escapeHtml(tag.name)}"${tagIdAttr} data-tag-rating="${escapeHtml(tag.rating || 'none')}">
                         <span style="display: flex; align-items: center; gap: 0.5rem;">
                             <span class="text-secondary italic">${this._negatedNameHtml(tag.alias_name, tag.negated)}</span>
                             <span class="text-secondary">&#8594;</span>
@@ -362,7 +363,7 @@ class TagAutocomplete {
                 `;
                 }
                 return `
-                <div class="tag-suggestion" data-index="${index}" data-name="${escapeHtml(tag.name)}" data-tag-rating="${escapeHtml(tag.rating || 'none')}">
+                <div class="tag-suggestion" data-index="${index}" data-name="${escapeHtml(tag.name)}"${tagIdAttr} data-tag-rating="${escapeHtml(tag.rating || 'none')}">
                     <span>
                         <span class="tag-category"><span class="tag-text ${escapeHtml(tag.category)}">${escapeHtml(tag.category)}</span></span>
                         <span class="tag-name">${this._negatedNameHtml(tag.name, tag.negated)}</span>

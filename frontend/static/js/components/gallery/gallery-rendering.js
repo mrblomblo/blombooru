@@ -6,8 +6,9 @@ Object.assign(BaseGallery.prototype, {
         items.forEach(item => {
             if (item.tags && Array.isArray(item.tags)) {
                 item.tags.forEach(tag => {
-                    const currentCount = this.tagCounts.get(tag.name) || { count: 0, category: tag.category };
+                    const currentCount = this.tagCounts.get(tag.name) || { id: tag.id, count: 0, category: tag.category };
                     this.tagCounts.set(tag.name, {
+                        id: tag.id != null ? tag.id : currentCount.id,
                         count: currentCount.count + 1,
                         category: tag.category
                     });
@@ -25,13 +26,13 @@ Object.assign(BaseGallery.prototype, {
             // Handle both array of objects and array of [name, data] tuples
             if (Array.isArray(tags) && tags.length > 0) {
                 if (Array.isArray(tags[0])) {
-                    // Already in tuple format: [[name, {count, category}], ...]
+                    // Already in tuple format: [[name, {id, count, category}], ...]
                     sortedTags = tags;
                 } else {
-                    // Object format: [{name, count/post_count, category}, ...]
+                    // Object format: [{id, name, count/post_count, category}, ...]
                     sortedTags = tags.map(t => [
                         t.name,
-                        { count: t.count || t.post_count || 0, category: t.category || 'general' }
+                        { id: t.id, count: t.count || t.post_count || 0, category: t.category || 'general' }
                     ]);
                 }
             } else {
@@ -61,9 +62,11 @@ Object.assign(BaseGallery.prototype, {
             params.set('q', newQuery);
             params.delete('page');
 
+            const tagIdAttr = data.id != null ? ` data-tag-id="${escapeHtml(String(data.id))}"` : '';
+
             return `
                 <div class="${isInQuery ? 'popular-tag-item opacity-50' : 'popular-tag-item'}">
-                    <a href="/?${params.toString()}" class="popular-tag-name tag ${data.category || 'general'} tag-text" 
+                    <a href="/?${params.toString()}" class="popular-tag-name tag ${data.category || 'general'} tag-text"${tagIdAttr}
                        ${isInQuery ? 'style="pointer-events: none;"' : ''}>
                         ${tagName}
                         <span class="popular-tag-count">${data.count}</span>

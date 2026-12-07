@@ -52,11 +52,18 @@ class TagPreview {
                         if (resolved[originalName] !== undefined) {
                             if (resolved[originalName] !== null) {
                                 t.name = resolved[originalName].name;
+                                if (resolved[originalName].id != null) {
+                                    t.id = resolved[originalName].id;
+                                }
                                 if (resolved[originalName].category) {
                                     t.category = resolved[originalName].category;
                                 }
+                                if (resolved[originalName].rating) {
+                                    t.rating = resolved[originalName].rating;
+                                }
                                 t.is_new = false;
                             } else {
+                                t.id = null;
                                 t.is_new = true;
                             }
                         }
@@ -133,7 +140,7 @@ class TagPreview {
                     <div class="flex flex-wrap items-center gap-1 w-full mb-1 max-w-full min-w-0">
                         ${catTags.map(t => (t.is_new && this.options.allowCategoryChange)
                     ? this.renderDropdownTag(t, cat)
-                    : `<span class="text-xs tag-text tag ${cat} truncate max-w-full inline-block min-w-0" data-tag-rating="${t.rating || 'none'}" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>`
+                    : `<span class="text-xs tag-text tag ${cat} truncate max-w-full inline-block min-w-0"${t.id != null ? ` data-tag-id="${escapeHtml(String(t.id))}"` : ''} data-tag-rating="${t.rating || 'none'}" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>`
                 ).join('')}
                     </div>
                 `;
@@ -149,9 +156,10 @@ class TagPreview {
         const actualColorClass = (typeof colorClass === 'string') ? colorClass : cat;
         const grayscaleClass = (!tag.user_assigned) ? 'grayscale' : '';
         const tagRating = tag.rating || 'none';
+        const tagIdAttr = tag.id != null ? ` data-tag-id="${escapeHtml(String(tag.id))}"` : '';
         return `
-            <div class="custom-select booru-tag-select inline-flex max-w-full min-w-0 align-middle shrink" data-value="${cat}" data-tag="${escapeHtml(tag.name)}" data-tag-rating="${tagRating}">
-                <div class="custom-select-trigger tag-text tag ${actualColorClass} ${grayscaleClass} cursor-pointer select-none max-w-full min-w-0 !inline-flex items-center gap-1 flex-nowrap" data-tag-rating="${tagRating}" style="white-space: nowrap; display: inline-flex;">
+            <div class="custom-select booru-tag-select inline-flex max-w-full min-w-0 align-middle shrink" data-value="${cat}" data-tag="${escapeHtml(tag.name)}"${tagIdAttr} data-tag-rating="${tagRating}">
+                <div class="custom-select-trigger tag-text tag ${actualColorClass} ${grayscaleClass} cursor-pointer select-none max-w-full min-w-0 !inline-flex items-center gap-1 flex-nowrap"${tagIdAttr} data-tag-rating="${tagRating}" style="white-space: nowrap; display: inline-flex;">
                     <span class="text-xs truncate min-w-0 flex-1" title="${escapeHtml(tag.name)}">${escapeHtml(tag.name)}</span>
                     <span class="custom-select-value" style="display: none;"></span>
                     ${window.Icons.chevronDown({ size: 10, class: 'custom-select-arrow shrink-0 transition-transform duration-200' })}
