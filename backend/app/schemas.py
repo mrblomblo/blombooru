@@ -537,6 +537,7 @@ class BulkMediaMetadataUpdateResponse(BaseModel):
     updated_media_ids: List[int]
 
 class ProposedTag(BaseModel):
+    id: Optional[int] = None
     name: str
     category: TagCategoryEnum = TagCategoryEnum.general
     rating: TagRatingValue = "none"

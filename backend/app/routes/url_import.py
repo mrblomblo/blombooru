@@ -57,7 +57,16 @@ def _do_fetch_media_url(url: str) -> dict:
                 return {
                     "is_booru_post": True,
                     "id": post.id,
-                    "tags": [{"name": t.name, "category": t.category, "is_new": getattr(t, "is_new", True)} for t in post.tags],
+                    "tags": [
+                        {
+                            "id": getattr(t, "id", None),
+                            "name": t.name,
+                            "category": t.category,
+                            "is_new": getattr(t, "is_new", True),
+                            "rating": getattr(t, "rating", "none") or "none",
+                        }
+                        for t in post.tags
+                    ],
                     "rating": post.rating,
                     "source": post.source,
                     "file_url": post.file_url,

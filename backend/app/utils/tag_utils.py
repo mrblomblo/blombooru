@@ -700,6 +700,7 @@ def enrich_and_resolve_tags(
         if existing_match:
             match_rating = existing_match.rating.value if existing_match.rating else "none"
             enriched.append(BooruTag(
+                id=existing_match.id,
                 name=existing_match.name,
                 category=existing_match.category,
                 is_new=False,
@@ -718,6 +719,7 @@ def enrich_and_resolve_tags(
             seen_canonical.add(implied.name.lower())
             implied_rating = implied.rating.value if implied.rating else "none"
             enriched.append(BooruTag(
+                id=implied.id,
                 name=implied.name,
                 category=implied.category,
                 is_new=False,

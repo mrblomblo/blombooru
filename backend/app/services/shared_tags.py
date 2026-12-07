@@ -128,6 +128,7 @@ class SharedTagService:
             target_tag = self.local_db.query(Tag).filter(Tag.id == alias.target_tag_id).first()
             if target_tag:
                 results.append({
+                    "id": target_tag.id,
                     "name": target_tag.name,
                     "category": target_tag.category,
                     "count": target_tag.post_count,
@@ -159,6 +160,7 @@ class SharedTagService:
         for tag in local_tags:
             if tag.name not in seen_names:
                 results.append({
+                    "id": tag.id,
                     "name": tag.name, 
                     "category": tag.category, 
                     "count": tag.post_count,

@@ -102,6 +102,7 @@ async def update_pending_tag(
                         merge_target = update.merge_into.strip().lower()
                         # Check if merge_target exists in DB
                         existing_db_tag = db.query(Tag).filter(Tag.name == merge_target).first()
+                        t["id"] = existing_db_tag.id if existing_db_tag else None
                         t["name"] = merge_target
                         t["is_new"] = existing_db_tag is None
                         t["category"] = existing_db_tag.category.value if existing_db_tag else t.get("category", "general")

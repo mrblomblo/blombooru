@@ -8,6 +8,7 @@ class BooruTag:
     category: str  # general, artist, character, copyright, meta
     is_new: bool = True
     rating: str = "none"
+    id: Optional[int] = None
 
 @dataclass
 class BooruPost:

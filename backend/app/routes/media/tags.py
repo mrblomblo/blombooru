@@ -486,6 +486,7 @@ def preview_or_create_tags(
                 if grp not in imp_by:
                     imp_by.append(grp)
         result.append(ProposedTag(
+            id=tag.id,
             name=tag.name,
             category=tag.category,
             rating=tag.rating.value if tag.rating else "none",

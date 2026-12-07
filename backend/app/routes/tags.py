@@ -51,9 +51,14 @@ async def batch_validate_tags(
     chk_list = list(resolved_names_to_check)
     for i in range(0, len(chk_list), CHUNK_SIZE):
         chunk = chk_list[i:i + CHUNK_SIZE]
-        tags = db.query(Tag.name, Tag.category).filter(Tag.name.in_(chunk)).all()
+        tags = db.query(Tag.id, Tag.name, Tag.category, Tag.rating).filter(Tag.name.in_(chunk)).all()
         for t in tags:
-            existing_tags[t.name.lower()] = {"name": t.name, "category": t.category.value if t.category else 'general'}
+            existing_tags[t.name.lower()] = {
+                "id": t.id,
+                "name": t.name,
+                "category": t.category.value if t.category else 'general',
+                "rating": t.rating.value if t.rating else 'none',
+            }
 
     results = {}
     for name in unique_names:
@@ -457,6 +462,7 @@ async def autocomplete_tags(
         ).limit(50).all()
         return [
             {
+                "id": tag.id,
                 "name": tag.name,
                 "category": tag.category,
                 "count": tag.post_count,
@@ -504,6 +510,7 @@ async def autocomplete_tags(
     seen_tags = {tag.name for tag in tags}
     results = [
         {
+            "id": tag.id,
             "name": tag.name,
             "category": tag.category,
             "count": tag.post_count,
@@ -524,6 +531,7 @@ async def autocomplete_tags(
             target = db.query(Tag).filter(Tag.id == alias.target_tag_id).first()
             if target and target.name not in seen_tags:
                 results.append({
+                    "id": target.id,
                     "name": target.name,
                     "category": target.category,
                     "count": target.post_count,
@@ -591,6 +599,7 @@ async def search_related_tags(
 
     return [
         {
+            "id": tag.id,
             "name": tag.name,
             "category": tag.category,
             "rating": tag.rating.value if tag.rating else "none",
@@ -795,6 +804,7 @@ async def get_related_tags(
     
     return [
         {
+            "id": t.id,
             "name": t.name,
             "category": t.category,
             "rating": t.rating.value if t.rating else "none",

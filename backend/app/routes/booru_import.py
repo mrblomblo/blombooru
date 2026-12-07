@@ -103,6 +103,7 @@ async def fetch_booru_post(
         "id": post.id,
         "tags": [
             {
+                "id": getattr(t, "id", None),
                 "name": t.name,
                 "category": t.category,
                 "is_new": getattr(t, "is_new", True),
