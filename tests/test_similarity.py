@@ -10,15 +10,22 @@ class TestSimilarityIndex(BackupTestBase):
         super().setUp()
         self.index = SimilarityIndex()
 
-    def _create_media(self, media_id: int, filename: str) -> Media:
+    def _create_media(
+        self,
+        media_id: int,
+        filename: str,
+        parent_id: int | None = None,
+        rating: RatingEnum = RatingEnum.safe,
+    ) -> Media:
         media = Media(
             id=media_id,
             filename=filename,
             path=f"original/{filename}",
             hash=f"hash_{media_id}",
             file_type=FileTypeEnum.image,
-            rating=RatingEnum.safe,
+            rating=rating,
             file_size=1024,
+            parent_id=parent_id,
         )
         self.db.add(media)
         return media
@@ -382,6 +389,187 @@ class TestSimilarityIndex(BackupTestBase):
         results_excluded = self.index.get_similar_media(1, limit=10, excluded_media_ids={2, 3})
         result_ids_excluded = [mid for mid, _ in results_excluded]
         self.assertEqual(result_ids_excluded, [4])
+
+    def test_family_deduplication_keeps_highest_ranked_member(self):
+        """
+        At most one post per parent-child family is returned in similar media:
+        - When a child is more related than its parent and siblings, the child wins.
+        - When a parent is more related than its children, the parent wins.
+        - When parent and child tie in similarity, the parent wins regardless of ID order.
+        """
+        t_artist = self._create_tag(1, "artist_a", TagCategoryEnum.artist, 10)
+        t_char = self._create_tag(2, "char_a", TagCategoryEnum.character, 10)
+        t_glasses = self._create_tag(3, "glasses", TagCategoryEnum.general, 5)
+        t_hat = self._create_tag(4, "hat", TagCategoryEnum.general, 5)
+        t_other = self._create_tag(5, "unrelated_extra", TagCategoryEnum.general, 5)
+
+        # Query post: artist_a, char_a, glasses
+        m_query = self._create_media(1, "query.jpg")
+
+        # Family A: child 11 matches all 3 tags; parent 10 misses glasses; sibling 12 has extra noise
+        f_a_parent = self._create_media(10, "fa_parent.jpg")
+        f_a_child1 = self._create_media(11, "fa_child1.jpg", parent_id=10)
+        f_a_child2 = self._create_media(12, "fa_child2.jpg", parent_id=10)
+
+        # Family B: parent 20 matches artist_a + char_a; child 21 has extra noise lowering similarity
+        f_b_parent = self._create_media(20, "fb_parent.jpg")
+        f_b_child1 = self._create_media(21, "fb_child1.jpg", parent_id=20)
+
+        # Family C: parent 30 and child 5 (lower ID!) have identical tags -> parent 30 must win tie
+        f_c_parent = self._create_media(30, "fc_parent.jpg")
+        f_c_child = self._create_media(5, "fc_child.jpg", parent_id=30)
+
+        self.db.commit()
+
+        m_query.tags = [t_artist, t_char, t_glasses]
+        f_a_parent.tags = [t_artist, t_char]
+        f_a_child1.tags = [t_artist, t_char, t_glasses]
+        f_a_child2.tags = [t_artist, t_hat]
+
+        f_b_parent.tags = [t_artist, t_char]
+        f_b_child1.tags = [t_artist, t_char, t_hat, t_other]
+
+        f_c_parent.tags = [t_artist, t_hat]
+        f_c_child.tags = [t_artist, t_hat]
+        self.db.commit()
+
+        self.index.rebuild(self.db)
+
+        results = self.index.get_similar_media(1, limit=10)
+        result_ids = [mid for mid, _ in results]
+
+        self.assertEqual(result_ids, [11, 20, 30])
+
+    def test_family_deduplication_with_filtered_out_parent(self):
+        """When a family's parent is filtered out, only the highest-ranked eligible sibling is returned."""
+        t_artist = self._create_tag(1, "artist_a", TagCategoryEnum.artist, 4)
+        t_char = self._create_tag(2, "char_a", TagCategoryEnum.character, 3)
+        t_noise = self._create_tag(3, "noise", TagCategoryEnum.general, 2)
+
+        m_query = self._create_media(1, "query.jpg")
+        parent = self._create_media(10, "parent.jpg")
+        child_high = self._create_media(11, "child_high.jpg", parent_id=10)
+        child_low = self._create_media(12, "child_low.jpg", parent_id=10)
+        self.db.commit()
+
+        m_query.tags = [t_artist, t_char]
+        parent.tags = [t_artist, t_char]
+        child_high.tags = [t_artist, t_char]
+        child_low.tags = [t_artist, t_noise]
+        self.db.commit()
+
+        self.index.rebuild(self.db)
+
+        # Restrict candidates to only the children (parent excluded by album or filter)
+        results = self.index.get_similar_media(1, limit=10, candidate_media_ids={11, 12})
+        self.assertEqual([mid for mid, _ in results], [11])
+
+    def test_family_deduplication_avoids_starvation_past_fast_window(self):
+        """
+        A huge parent-child set dominating the top >256 similarity scores must collapse to
+        a single suggestion and still fill `limit` with distinct lower-ranked families.
+        """
+        t_artist = self._create_tag(1, "artist_a", TagCategoryEnum.artist, 280)
+        t_char = self._create_tag(2, "char_a", TagCategoryEnum.character, 270)
+        t_general = self._create_tag(3, "1girl", TagCategoryEnum.general, 280)
+
+        m_query = self._create_media(1, "query.jpg")
+        giant_parent = self._create_media(2, "giant_parent.jpg")
+        self.db.commit()
+
+        m_query.tags = [t_artist, t_char, t_general]
+        giant_parent.tags = [t_artist, t_char, t_general]
+
+        # 265 children in giant_parent's family with high similarity
+        for cid in range(3, 268):
+            c = self._create_media(cid, f"giant_child_{cid}.jpg", parent_id=2)
+            c.tags = [t_artist, t_char]
+
+        # 5 distinct standalone posts with lower similarity (only t_general)
+        standalone_ids = list(range(300, 305))
+        for sid in standalone_ids:
+            s = self._create_media(sid, f"standalone_{sid}.jpg")
+            s.tags = [t_general]
+
+        self.db.commit()
+
+        self.index.rebuild(self.db)
+
+        results = self.index.get_similar_media(1, limit=6)
+        result_ids = [mid for mid, _ in results]
+
+        self.assertEqual(len(result_ids), 6)
+        self.assertEqual(result_ids[0], 2)
+        self.assertEqual(result_ids[1:], standalone_ids)
+
+    def test_get_related_media_endpoint_deduplicates_families(self):
+        """End-to-end check on get_related_media: excludes own family and deduplicates other families."""
+        import asyncio
+        from starlette.requests import Request
+        from backend.app.routes.media.navigation import get_related_media
+        from backend.app.services.similarity import similarity_index
+
+        t_artist = self._create_tag(1, "artist_a", TagCategoryEnum.artist, 10)
+        t_char = self._create_tag(2, "char_a", TagCategoryEnum.character, 10)
+        t_glasses = self._create_tag(3, "glasses", TagCategoryEnum.general, 5)
+        t_extra = self._create_tag(4, "extra", TagCategoryEnum.general, 5)
+
+        # Viewed post's own family: parent 1, child 2 (viewed), sibling 3
+        own_parent = self._create_media(1, "own_parent.jpg")
+        own_viewed = self._create_media(2, "own_viewed.jpg", parent_id=1)
+        own_sibling = self._create_media(3, "own_sibling.jpg", parent_id=1)
+
+        # Other family 1: child 11 is more similar than parent 10 and sibling 12
+        other1_parent = self._create_media(10, "o1_parent.jpg")
+        other1_child_best = self._create_media(11, "o1_child_best.jpg", parent_id=10)
+        other1_child_worse = self._create_media(12, "o1_child_worse.jpg", parent_id=10)
+
+        # Other family 2: parent 20 is explicit (filtered out when rating="safe"), children 21 and 22 are safe
+        other2_parent = self._create_media(20, "o2_parent.jpg", rating=RatingEnum.explicit)
+        other2_child_best = self._create_media(21, "o2_child_best.jpg", parent_id=20, rating=RatingEnum.safe)
+        other2_child_worse = self._create_media(22, "o2_child_worse.jpg", parent_id=20, rating=RatingEnum.safe)
+
+        # Standalone post 30
+        standalone = self._create_media(30, "standalone.jpg")
+        self.db.commit()
+
+        own_parent.tags = [t_artist, t_char, t_glasses]
+        own_viewed.tags = [t_artist, t_char, t_glasses]
+        own_sibling.tags = [t_artist, t_char, t_glasses]
+
+        other1_parent.tags = [t_artist, t_char]
+        other1_child_best.tags = [t_artist, t_char, t_glasses]
+        other1_child_worse.tags = [t_artist, t_extra]
+
+        other2_parent.tags = [t_artist, t_char, t_glasses]
+        other2_child_best.tags = [t_artist, t_char]
+        other2_child_worse.tags = [t_artist, t_extra]
+
+        standalone.tags = [t_artist]
+        self.db.commit()
+
+        similarity_index.rebuild(self.db)
+
+        req = Request({
+            "type": "http",
+            "method": "GET",
+            "path": "/api/media/2/related",
+            "query_string": b"",
+            "headers": [],
+            "scheme": "http",
+            "server": ("testserver", 80),
+        })
+
+        # Unfiltered: own family (1, 2, 3) excluded; other1 -> 11; other2 -> 20 (explicit parent beats safe children); standalone -> 30.
+        # 20 and 11 tie on identical tags, and top-level/parent post 20 breaks the tie ahead of child post 11.
+        res_all = asyncio.run(get_related_media(request=req, media_id=2, limit=10, db=self.db))
+        ids_all = [item.id for item in res_all["items"]]
+        self.assertEqual(ids_all, [20, 11, 30])
+
+        # Safe-only: other2's explicit parent (20) is filtered out, so best safe child (21) represents other2
+        res_safe = asyncio.run(get_related_media(request=req, media_id=2, limit=10, rating="safe", db=self.db))
+        ids_safe = [item.id for item in res_safe["items"]]
+        self.assertEqual(ids_safe, [11, 21, 30])
 
 if __name__ == "__main__":
     unittest.main()
