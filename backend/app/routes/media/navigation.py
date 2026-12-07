@@ -131,9 +131,15 @@ async def get_related_media(
     media_dict = {m.id: m for m in media_records}
 
     items = []
+    seen_groups: Set[int] = set()
     for mid in similar_ids:
         if mid in media_dict and mid not in excluded_hierarchy_ids:
-            items.append(MediaResponse.model_validate(media_dict[mid]))
+            media_obj = media_dict[mid]
+            group_id = media_obj.parent_id if media_obj.parent_id is not None else media_obj.id
+            if group_id in seen_groups:
+                continue
+            seen_groups.add(group_id)
+            items.append(MediaResponse.model_validate(media_obj))
             if len(items) >= limit:
                 break
 
