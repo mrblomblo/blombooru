@@ -539,3 +539,87 @@ class TestTagsList(BackupTestBase):
         res_cat = self._list(q="cat_ears", categories="artist")
         self.assertEqual(res_cat["total"], 0)
         self.assertEqual(res_cat["unfiltered_total"], 1)
+
+    def test_tag_ids_included_in_tag_responses(self):
+        from starlette.requests import Request
+        from backend.app.enums import RatingEnum
+        from backend.app.models import Media
+        from backend.app.routes.media.tags import preview_or_create_tags
+        from backend.app.routes.tags import autocomplete_tags, batch_validate_tags, get_related_tags, search_related_tags
+        from backend.app.schemas import BatchTagValidateRequest
+        from backend.app.utils.tag_utils import enrich_and_resolve_tags
+
+        self.tags["cat_ears"].rating = RatingEnum.safe
+        media = Media(
+            filename="related_id_test.jpg",
+            path="related_id_test.jpg",
+            hash="relatedidtesthash",
+            file_type="image",
+            rating=RatingEnum.safe,
+        )
+        media.tags.append(self.tags["cat_ears"])
+        media.tags.append(self.tags["cat_tail"])
+        self.db.add(media)
+        self.db.commit()
+
+        mock_req = Request({"type": "http", "method": "GET", "url": "http://testserver/api/tags/autocomplete", "headers": []})
+
+        # Autocomplete normal tags
+        ac_normal = asyncio.run(autocomplete_tags(request=mock_req, q="cat_ears", db=self.db))
+        cat_ears_ac = next(r for r in ac_normal if r["name"] == "cat_ears")
+        self.assertEqual(cat_ears_ac["id"], self.tags["cat_ears"].id)
+
+        # Autocomplete alias
+        ac_alias = asyncio.run(autocomplete_tags(request=mock_req, q="nekomimi", db=self.db))
+        alias_item = next(r for r in ac_alias if r.get("is_alias") and r["name"] == "cat_ears")
+        self.assertEqual(alias_item["id"], self.tags["cat_ears"].id)
+
+        # Autocomplete wildcard
+        ac_wild = asyncio.run(autocomplete_tags(request=mock_req, q="cat_*", db=self.db))
+        wild_item = next(r for r in ac_wild if r["name"] == "cat_ears")
+        self.assertEqual(wild_item["id"], self.tags["cat_ears"].id)
+
+        # Single-tag related endpoint
+        rel_req = Request({"type": "http", "method": "GET", "url": "http://testserver/api/tags/cat_ears/related", "headers": []})
+        related = asyncio.run(get_related_tags(request=rel_req, tag_name="cat_ears", db=self.db))
+        rel_tail = next(r for r in related if r["name"] == "cat_tail")
+        self.assertEqual(rel_tail["id"], self.tags["cat_tail"].id)
+
+        # Search-related endpoint (sidebar related tags)
+        search_rel_req = Request({"type": "http", "method": "GET", "url": "http://testserver/api/tags/search-related", "headers": []})
+        search_related = asyncio.run(
+            search_related_tags(request=search_rel_req, q="cat_ears", rating=None, custom_filter=None, limit=20, db=self.db)
+        )
+        search_rel_tail = next(r for r in search_related if r["name"] == "cat_tail")
+        self.assertEqual(search_rel_tail["id"], self.tags["cat_tail"].id)
+
+        # Batch validate endpoint
+        validated = asyncio.run(
+            batch_validate_tags(
+                payload=BatchTagValidateRequest(names=["cat_ears", "nekomimi", "brand_new_tag"]),
+                db=self.db,
+            )
+        )
+        self.assertEqual(validated["resolved"]["cat_ears"]["id"], self.tags["cat_ears"].id)
+        self.assertEqual(validated["resolved"]["cat_ears"]["rating"], "safe")
+        self.assertEqual(validated["resolved"]["nekomimi"]["id"], self.tags["cat_ears"].id)
+        self.assertIsNone(validated["resolved"]["brand_new_tag"])
+
+        # enrich_and_resolve_tags on BooruTag
+        enriched = enrich_and_resolve_tags(
+            self.db,
+            [
+                {"name": "cat_ears", "category": "general"},
+                {"name": "brand_new_tag", "category": "general"},
+            ],
+            dry_run=True,
+        )
+        enriched_map = {t.name: t for t in enriched}
+        self.assertEqual(enriched_map["cat_ears"].id, self.tags["cat_ears"].id)
+        self.assertIsNone(enriched_map["brand_new_tag"].id)
+
+        # preview_or_create_tags dry_run on ProposedTag
+        proposed = preview_or_create_tags(self.db, ["cat_ears", "brand_new_tag"], dry_run=True)
+        proposed_map = {t.name: t for t in proposed}
+        self.assertEqual(proposed_map["cat_ears"].id, self.tags["cat_ears"].id)
+        self.assertIsNone(proposed_map["brand_new_tag"].id)
