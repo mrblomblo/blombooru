@@ -27,6 +27,8 @@ class SimilarityData:
         num_media: int,
         media_ids: np.ndarray,
         media_id_to_row: Dict[int, int],
+        media_group_ids: np.ndarray,
+        media_is_child: np.ndarray,
         tag_ids: np.ndarray,
         tag_id_to_col: Dict[int, int],
         tag_categories: Dict[int, str],
@@ -40,6 +42,8 @@ class SimilarityData:
         self.num_media = num_media
         self.media_ids = media_ids
         self.media_id_to_row = media_id_to_row
+        self.media_group_ids = media_group_ids
+        self.media_is_child = media_is_child
         self.tag_ids = tag_ids
         self.tag_id_to_col = tag_id_to_col
         self.tag_categories = tag_categories
@@ -164,8 +168,8 @@ class SimilarityIndex:
         try:
             logger.info("Building TF-IDF similarity index...")
 
-            # 1. Fetch distinct media IDs
-            media_rows = db.execute(text("SELECT id FROM blombooru_media ORDER BY id")).fetchall()
+            # 1. Fetch distinct media IDs and parent relations
+            media_rows = db.execute(text("SELECT id, parent_id FROM blombooru_media ORDER BY id")).fetchall()
             if not media_rows:
                 logger.info("No media found. Similarity index cleared.")
                 with self._lock:
@@ -175,6 +179,32 @@ class SimilarityIndex:
             media_ids = np.array([r[0] for r in media_rows], dtype=np.int32)
             num_media = len(media_ids)
             media_id_to_row = {int(mid): i for i, mid in enumerate(media_ids)}
+
+            # Map each media item to its hierarchy family root (parent_id or self)
+            # and track whether it is a child post for tie-breaking.
+            raw_parent_ids = {
+                int(r[0]): (int(r[1]) if r[1] is not None else None)
+                for r in media_rows
+            }
+            media_group_ids = np.empty(num_media, dtype=np.int32)
+            media_is_child = np.zeros(num_media, dtype=bool)
+            for i, (mid, pid) in enumerate(media_rows):
+                if pid is None:
+                    media_group_ids[i] = mid
+                else:
+                    media_is_child[i] = True
+                    root = int(pid)
+                    seen = {int(mid)}
+                    while True:
+                        next_root = raw_parent_ids.get(root)
+                        if next_root is None:
+                            break
+                        if root in seen:
+                            root = min(seen)
+                            break
+                        seen.add(root)
+                        root = next_root
+                    media_group_ids[i] = root
 
             # 2. Fetch tags metadata
             tag_rows = db.execute(
@@ -273,6 +303,8 @@ class SimilarityIndex:
                 num_media=num_media,
                 media_ids=media_ids,
                 media_id_to_row=media_id_to_row,
+                media_group_ids=media_group_ids,
+                media_is_child=media_is_child,
                 tag_ids=tag_ids,
                 tag_id_to_col=tag_id_to_col,
                 tag_categories=tag_categories,
@@ -299,6 +331,37 @@ class SimilarityIndex:
                 self._is_building = False
                 self._rebuild_pending = False
 
+    @staticmethod
+    def _rank_and_deduplicate_families(
+        data: SimilarityData,
+        indices: np.ndarray,
+        scores: np.ndarray,
+        limit: int,
+    ) -> List[Tuple[int, float]]:
+        """
+        Rank candidate row indices by descending similarity score (breaking ties in
+        favor of top-level/parent posts over children, then ascending media ID) and
+        keep only the highest-ranked post per parent-child family.
+        """
+        order = np.lexsort((
+            data.media_ids[indices],
+            data.media_is_child[indices],
+            -scores[indices],
+        ))
+        ranked_indices = indices[order]
+
+        results: List[Tuple[int, float]] = []
+        seen_groups: Set[int] = set()
+        for idx in ranked_indices:
+            group_id = int(data.media_group_ids[idx])
+            if group_id in seen_groups:
+                continue
+            seen_groups.add(group_id)
+            results.append((int(data.media_ids[idx]), float(scores[idx])))
+            if len(results) >= limit:
+                break
+        return results
+
     def get_similar_media(
         self,
         media_id: int,
@@ -309,6 +372,9 @@ class SimilarityIndex:
     ) -> List[Tuple[int, float]]:
         """
         Find top similar media items using cosine similarity of category-weighted TF-IDF vectors.
+
+        Parent-child hierarchies are deduplicated so at most one post (the highest-ranked)
+        from any parent-child family is returned.
 
         Args:
             media_id: ID of the query media.
@@ -371,15 +437,18 @@ class SimilarityIndex:
         if len(positive_indices) == 0:
             return []
 
-        if len(positive_indices) > limit:
-            # Efficient top-K selection
-            partition_idx = np.argpartition(scores[positive_indices], -limit)[-limit:]
+        fast_window = max(limit * 8, 256)
+        if len(positive_indices) > fast_window:
+            pos_scores = scores[positive_indices]
+            partition_idx = np.argpartition(pos_scores, -fast_window)[-fast_window:]
             top_candidates = positive_indices[partition_idx]
-            sorted_top = top_candidates[np.argsort(scores[top_candidates])[::-1]]
-        else:
-            sorted_top = positive_indices[np.argsort(scores[positive_indices])[::-1]]
+            min_window_score = float(pos_scores[partition_idx].min())
 
-        return [(int(data.media_ids[idx]), float(scores[idx])) for idx in sorted_top[:limit]]
+            window_results = self._rank_and_deduplicate_families(data, top_candidates, scores, limit)
+            if len(window_results) >= limit and window_results[-1][1] > min_window_score:
+                return window_results
+
+        return self._rank_and_deduplicate_families(data, positive_indices, scores, limit)
 
     def get_related_tags(
         self,
