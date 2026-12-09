@@ -391,7 +391,7 @@ async def update_file_finalize(
     import re
     import json as _json
 
-    if not re.match(r'^[0-9a-f\-]{36}$', upload_id):
+    if not re.fullmatch(r'[0-9a-f\-]{36}', upload_id):
         raise HTTPException(status_code=400, detail="Invalid upload_id")
 
     media = db.query(Media).options(joinedload(Media.tags), selectinload(Media.media_tag_links)).filter(Media.id == media_id).first()
@@ -438,14 +438,12 @@ async def update_file_finalize(
         # Determine target filename and path
         if update_filename:
             sanitized = sanitize_filename(filename)
-            if not sanitized:
-                sanitized = filename
             if sanitized == media.filename:
                 target_filename = media.filename
             else:
                 target_filename = get_unique_filename(settings.ORIGINAL_DIR, sanitized)
         else:
-            new_suffix = Path(filename).suffix.lower()
+            new_suffix = Path(sanitize_filename(filename)).suffix.lower()
             old_suffix = Path(media.filename).suffix.lower()
             if new_suffix and new_suffix != old_suffix:
                 stem = Path(media.filename).stem
@@ -454,6 +452,9 @@ async def update_file_finalize(
                 target_filename = media.filename
 
         target_file = settings.ORIGINAL_DIR / target_filename
+        if not target_file.resolve().is_relative_to(settings.ORIGINAL_DIR.resolve()):
+            shutil.rmtree(chunk_dir, ignore_errors=True)
+            raise HTTPException(status_code=400, detail="Invalid target filename")
         old_file = settings.BASE_DIR / media.path
 
         if old_file.exists():

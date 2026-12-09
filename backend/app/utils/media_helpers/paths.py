@@ -13,16 +13,22 @@ def get_effective_media_path(media: Any) -> Path:
 def sanitize_filename(filename: str, fallback: str = "file", max_bytes: int = 240) -> str:
     """Sanitize filename to be safe for filesystem and web, truncating to prevent exceeding filesystem byte limits."""
     import re
-    
-    path = Path(filename)
+
+    clean_input = str(filename or "").replace("\x00", "").replace("\\", "/")
+    path = Path(clean_input)
     stem = path.stem
     ext = path.suffix.lower()[:32]
-    
+
+    if ext:
+        ext = "." + re.sub(r'[^\w\-]', '', ext.lstrip('.'))
+        if ext == ".":
+            ext = ""
+
     stem = re.sub(r'[^\w\s\-\.]', '_', stem)
     stem = re.sub(r'[\s_]+', '_', stem)
     stem = stem.strip('_')
-    
-    if not stem:
+
+    if not stem or stem in (".", "..") or not stem.strip("."):
         stem = fallback
 
     ext_bytes = len(ext.encode("utf-8"))
@@ -30,7 +36,7 @@ def sanitize_filename(filename: str, fallback: str = "file", max_bytes: int = 24
     stem_encoded = stem.encode("utf-8")
     if len(stem_encoded) > max_stem_bytes:
         stem = stem_encoded[:max_stem_bytes].decode("utf-8", errors="ignore").rstrip("_-.")
-        if not stem:
+        if not stem or stem in (".", "..") or not stem.strip("."):
             stem = fallback
 
     return f"{stem}{ext}"
