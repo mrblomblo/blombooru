@@ -859,7 +859,11 @@
         "review": "",
         "review_latest": "",
         "run_in_background": "",
-        "provider": ""
+        "provider": "",
+        "unsaved_changes_title": "",
+        "unsaved_changes_message": "",
+        "leave_page": "",
+        "stay_on_page": ""
     },
     "errors": {
         "forbidden": "Доступ запрещен",

@@ -859,7 +859,11 @@
         "review": "Granska",
         "review_latest": "Granska senaste",
         "run_in_background": "Kör i bakgrunden",
-        "provider": "Leverantör"
+        "provider": "Leverantör",
+        "unsaved_changes_title": "Lämna sidan?",
+        "unsaved_changes_message": "Du har osparade ändringar. Är du säker på att du vill lämna sidan?",
+        "leave_page": "Lämna",
+        "stay_on_page": "Stanna"
     },
     "errors": {
         "forbidden": "Förbjudet",

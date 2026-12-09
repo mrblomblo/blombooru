@@ -859,7 +859,11 @@
         "review": "Review",
         "review_latest": "Review Latest",
         "run_in_background": "Run in Background",
-        "provider": "Provider"
+        "provider": "Provider",
+        "unsaved_changes_title": "Leave Page?",
+        "unsaved_changes_message": "You have unsaved changes. Are you sure you want to leave?",
+        "leave_page": "Leave",
+        "stay_on_page": "Stay"
     },
     "errors": {
         "forbidden": "Forbidden",
