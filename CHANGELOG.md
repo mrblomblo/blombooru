@@ -1,3 +1,21 @@
+## v2.1.0
+
+This is by far the bigge- Nevermind, that is getting old now. Okay, so you can now search by filename and by similarity with the aptly named `filename` and `similar_to` (and `similar_to_strict`) search qualifiers! Even better is that you can drag 'n drop media (and posts) onto the search bar to search by similarity! EVEN better than that is that the uploader now uses the exact same logic to check for near-duplicates.  
+Other cool new features include two new bulk actions; bulk custom date change and bulk source change. You can now also pin the current sorting options as the default for any individual album, so you no longer have to mess around with the manual sorting mode. On the topic of sorting, you can now reorder your custom filter buttons, no more removing all buttons just to place the bottom one at the top! And on the topic of reordering (this is the last one, I swear!), you can now reorder post relations.
+
+A few more quick mentions:
+
+- Maintenance jobs, e.g., thumbnail regeneration or media transcoding, now reattach to the UI if you reload or leave the page. This also now means that you can check the progress of the job on-the-go!
+- You can now upload any image for use as the background image, with no need for uploading it as a post first!
+
+The media page got a little bit of an upgrade too, it now shows a list of albums that the current post is in, and if viewing the post from an album, it lets you navigate the album directly from the media page too. Speaking about albums, you can now create new albums directly from the Add to Album modal!
+
+Another part that got a very big upgrade was the AI tag predictor, which now allows more fine-grained control over each parameter, custom tagger models, background bulk tagging jobs, external AI tag processing, proper support for animated media (e.g., videos!), and lastly, a "Test" button which lets you see how the tagger model performs without even needing to leave the Admin Panel!
+
+There were also a few fixes, such as the broken Apply buttons when having multiple queued uploads selected in the uploader, the expand/retract button in the tag gallery that didn't want to stay still, mobile-friendliness, and that several posts from a post relation hierarchy were displayed in the related posts suggestions.
+
+Anyway, you can read the full changelog on the release in GitHub, enjoy!
+
 ## v2.0.0
 
 This is a big release, the biggest one yet actually (again), so big I decided to call it v2 instead of v1.41, but worry not! Upgrading to this version is still as frictionless as always! There are literally too many new big features that I can't pick a single "headline" feature... so you get five instead (in no specific order)!
