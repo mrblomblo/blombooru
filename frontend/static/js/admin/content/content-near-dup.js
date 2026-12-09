@@ -11,6 +11,7 @@ Object.assign(AdminContent.prototype, {
             if (enabledEl) enabledEl.checked = !!data.enabled;
             const distanceEl = document.getElementById('near-duplicates-max-distance');
             if (distanceEl && data.max_distance != null) distanceEl.value = data.max_distance;
+            window.unsavedChanges?.markFormClean('admin-near-duplicates');
         } catch (e) {
             console.error('Failed to load near-duplicate settings:', e);
         }
@@ -40,6 +41,7 @@ Object.assign(AdminContent.prototype, {
             }
             const data = await res.json();
             if (distanceEl) distanceEl.value = data.max_distance;
+            window.unsavedChanges?.markFormClean('admin-near-duplicates');
             app.showNotification(window.i18n.t('admin.settings.settings_saved'), 'success');
         } catch (e) {
             app.showNotification(e.message, 'error');

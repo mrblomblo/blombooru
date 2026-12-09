@@ -79,15 +79,20 @@ Object.assign(AdminSystem.prototype, {
             onConfirm: () => {
                 const nameInput = document.getElementById(inputId);
                 const name = nameInput ? nameInput.value.trim() : '';
+                window.clearUnsavedChanges?.('api-key-name-modal');
                 this.generateApiKey(name, selectedPermission);
                 modal.destroy();
             },
             onCancel: () => {
+                window.clearUnsavedChanges?.('api-key-name-modal');
                 modal.destroy();
             }
         });
 
         modal.show();
+        window.setUnsavedChanges?.('api-key-name-modal', () => Boolean(
+            modal.isVisible && document.getElementById(inputId)?.value.trim()
+        ));
 
         // Level selector bindings
         const levelsContainer = document.getElementById('new-api-key-levels');

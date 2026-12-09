@@ -12,6 +12,16 @@ class BulkFieldModalBase extends BulkTagModalBase {
         this.init();
     }
 
+    hasUnsavedChanges() {
+        if (!this.isVisible) return false;
+        if (this._isScanningAll) return true;
+        const quickInput = this.modalElement?.querySelector(`#${this.options.classPrefix}-quick-input`);
+        if (quickInput && (quickInput.value || '').trim().length > 0) {
+            return true;
+        }
+        return (this.itemsData || []).some(item => this.isItemModified(item));
+    }
+
     // ==================== Overridable Hooks ====================
 
     getReviewText() {

@@ -21,7 +21,8 @@ class AdminPanel {
         await this.checkAuth();
 
         this.setupEventListeners();
-        this.system.loadSettings();
+        this.setupUnsavedChangesTracking();
+        const settingsPromise = this.system.loadSettings();
         this.content.loadAITaggerSettings();
         this.content.loadAITaggerJobs();
         this.content.loadNearDuplicateSettings();
@@ -32,15 +33,50 @@ class AdminPanel {
         this.content.loadAlbumStats();
         this.content.checkMaintenanceStatuses();
         this.system.setupCustomSelects();
-        this.system.loadThemes();
-        this.system.loadLanguages();
+        const themesPromise = this.system.loadThemes();
+        const languagesPromise = this.system.loadLanguages();
         this.system.loadCustomThemes();
         this.system.setupApiKeyManagement();
         this.system.setupSystemUpdate();
 
+        Promise.all([settingsPromise, themesPromise, languagesPromise]).then(() => {
+            window.unsavedChanges?.markFormClean('admin-general');
+        });
+
         this.setupStats();
         this.setupTabs();
         this.keybindings.load();
+    }
+
+    setupUnsavedChangesTracking() {
+        if (!window.trackUnsavedForm) return;
+
+        window.trackUnsavedForm('admin-general', '#settings-form', {
+            deferBaseline: true,
+            extraState: () => (this.system.customButtons || []).map(b => [b.title || '', b.tags || ''])
+        });
+        window.trackUnsavedForm('admin-custom-bg', '#custom-bg-form', {
+            deferBaseline: true,
+            extraState: () => ({
+                mediaId: this.system._customBgMediaId || null,
+                uploadedFilename: this.system._customBgUploadedFilename || null,
+                hasPendingFile: Boolean(this.system._pendingBgFile)
+            })
+        });
+        window.trackUnsavedForm('admin-custom-themes', '#custom-theme-form', { deferBaseline: true });
+        window.trackUnsavedForm('admin-backend', '#backend-settings-form', { deferBaseline: true });
+        window.trackUnsavedForm('admin-media-type-tags', '#media-type-tags-form', { deferBaseline: true });
+        window.trackUnsavedForm('admin-auto-ai-tags', '#auto-apply-ai-tags-form', { deferBaseline: true });
+        window.trackUnsavedForm('admin-ai-tagger', '#ai-tagger-settings-form', {
+            deferBaseline: true,
+            extraState: () => Array.from(document.querySelectorAll('.wd-category-btn.bg-danger'))
+                .map(btn => btn.dataset.category)
+                .sort()
+        });
+        window.trackUnsavedForm('admin-near-duplicates', '#near-duplicates-settings-form', { deferBaseline: true });
+        window.trackUnsavedForm('admin-create-album', '#create-album-form', { deferBaseline: true });
+        window.setUnsavedChanges('admin-password', () => Boolean(document.getElementById('new-admin-password')?.value));
+        window.setUnsavedChanges('admin-username', () => Boolean(document.getElementById('new-admin-username')?.value.trim()));
     }
 
     async checkAuth() {

@@ -569,6 +569,7 @@
 
                 this.populateExternalSettings(data);
                 await this.updateExternalModeUI();
+                window.unsavedChanges?.markFormClean('admin-ai-tagger');
             } catch (e) {
                 console.error('Error loading AI Tagger settings:', e);
             }
@@ -678,6 +679,7 @@
                             app.showNotification(window.i18n.t('notifications.admin.model_deleted'), 'success');
 
                             if (isCustom) {
+                                const wasDirty = window.unsavedChanges?.isFormDirty('admin-ai-tagger');
                                 this.wdModelsMap.delete(modelName);
                                 if (this.wdModelSelect) {
                                     this.wdModelSelect.removeOption(modelName);
@@ -686,6 +688,7 @@
                                     }
                                     await this.onWDModelSelectionChange(this.wdModelSelect.getValue());
                                 }
+                                if (!wasDirty) window.unsavedChanges?.markFormClean('admin-ai-tagger');
                             } else {
                                 await this.updateWDModelActionBtn(modelName);
                             }
@@ -708,6 +711,10 @@
 
         initCustomModelUploader() {
             this.wdStagedModelFiles = [];
+            window.setUnsavedChanges?.('admin-custom-onnx-model', () => Boolean(
+                (this.wdStagedModelFiles && this.wdStagedModelFiles.length > 0) ||
+                document.getElementById('wd-custom-model-name')?.value.trim()
+            ));
             const area = document.getElementById('wd-custom-model-upload-area');
             const input = document.getElementById('wd-custom-model-files');
             const uploadBtn = document.getElementById('wd-upload-custom-model-btn');
@@ -1174,6 +1181,7 @@
                 if (charEl && savedData.character_threshold != null) charEl.value = savedData.character_threshold;
                 this.populateMultiFrameSettings(savedData);
 
+                window.unsavedChanges?.markFormClean('admin-ai-tagger');
                 app.showNotification(window.i18n.t('admin.ai_tagger.settings_saved'), 'success');
             } catch (e) {
                 app.showNotification(e.message, 'error');

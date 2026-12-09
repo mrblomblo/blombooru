@@ -78,6 +78,7 @@ class TagInfoPanel {
     }
 
     destroy() {
+        window.clearUnsavedChanges?.(`tag-info-panel-${this.tag?.id}`);
         this.autocompletes.forEach(ac => {
             if (ac && typeof ac.destroy === 'function') {
                 ac.destroy();
@@ -96,6 +97,14 @@ class TagInfoPanel {
             this._renderImpliedBySection();
             this._renderImpliesSection();
             this._renderAliasSectionAdmin();
+            window.setUnsavedChanges?.(`tag-info-panel-${this.tag?.id}`, () => {
+                if (!this.detailsEl || !this.detailsEl.isConnected) return false;
+                for (const el of this.detailsEl.querySelectorAll('input[type="text"], [contenteditable="true"]')) {
+                    const text = el.tagName === 'INPUT' ? el.value : (el.textContent || '');
+                    if (text.trim().length > 0) return true;
+                }
+                return false;
+            });
         } else {
             this._renderRelatedSection();
             this._renderImpliedBySection();

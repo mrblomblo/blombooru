@@ -17,6 +17,10 @@ Object.assign(AdminSystem.prototype, {
                 return { themes: [] };
             });
             this._refreshCustomThemesTable(customData.themes || []);
+            if (!this._customThemesBaselineSet) {
+                this._customThemesBaselineSet = true;
+                window.unsavedChanges?.markFormClean('admin-custom-themes');
+            }
         } catch (e) {
             console.error('Could not load custom themes:', e);
         }
@@ -264,6 +268,8 @@ Object.assign(AdminSystem.prototype, {
 
         const cancelBtn = document.getElementById('custom-theme-cancel-btn');
         if (cancelBtn) cancelBtn.style.display = 'none';
+
+        window.unsavedChanges?.markFormClean('admin-custom-themes');
     },
 
     async editCustomTheme(themeId) {
@@ -318,6 +324,7 @@ Object.assign(AdminSystem.prototype, {
         if (cancelBtn) cancelBtn.style.display = '';
 
         document.getElementById('custom-theme-name')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        window.unsavedChanges?.markFormClean('admin-custom-themes');
     },
 
     async deleteCustomTheme(themeId, themeName) {

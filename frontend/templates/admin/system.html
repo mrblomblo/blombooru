@@ -511,7 +511,7 @@
                 </p>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <!-- Left: form -->
-                    <div class="space-y-3">
+                    <div id="custom-theme-form" class="space-y-3">
                         <div>
                             <label class="block text-[10px] font-bold uppercase tracking-wider mb-1 opacity-70">
                                 {{ t('admin.settings.custom_themes.theme_name') }}
@@ -623,8 +623,9 @@
                                 {{ t('common.cancel') }}
                             </button>
                             <input type="file" id="custom-theme-file-bundle" accept=".blombooru-theme,.zip"
-                                class="hidden">
-                            <input type="file" id="custom-theme-file-css" accept=".css,text/css" class="hidden">
+                                data-unsaved-ignore="true" class="hidden">
+                            <input type="file" id="custom-theme-file-css" accept=".css,text/css"
+                                data-unsaved-ignore="true" class="hidden">
                         </div>
                     </div>
 
@@ -992,13 +993,13 @@
                     {{ t('admin.backup.export_api_keys_notice') }}
                 </p>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <a href="/api/admin/backup/tags" class="btn-dark w-full cursor-pointer">
+                    <a href="/api/admin/backup/tags" download class="btn-dark w-full cursor-pointer">
                         {{ t('admin.backup.export_tags') }}
                     </a>
-                    <a href="/api/admin/backup/media" class="btn-dark w-full cursor-pointer">
+                    <a href="/api/admin/backup/media" download class="btn-dark w-full cursor-pointer">
                         {{ t('admin.backup.export_media') }}
                     </a>
-                    <a href="/api/admin/backup/full" class="btn-primary w-full cursor-pointer">
+                    <a href="/api/admin/backup/full" download class="btn-primary w-full cursor-pointer">
                         {{ t('admin.backup.full_backup') }}
                     </a>
                 </div>

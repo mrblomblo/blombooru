@@ -50,6 +50,15 @@ Object.assign(MediaViewer.prototype, {
         this.showDescriptionMode(this.currentMedia && this.currentMedia.description ? 'preview' : 'edit');
         this.updateSaveDescriptionButtonVisibility();
         this.updateDescriptionToggleVisibility();
+        window.setUnsavedChanges?.('media-description', () => this.hasUnsavedDescriptionChanges());
+    },
+
+    hasUnsavedDescriptionChanges() {
+        const input = this.isDescEnlarged ? this.el('enlarged-description-input') : this.el('description-input');
+        if (!input || !this.currentMedia) return false;
+        const currentVal = input.value.trim();
+        const savedVal = this.currentMedia.description ? this.currentMedia.description.trim() : '';
+        return currentVal !== savedVal;
     },
 
     applyDescriptionLayout() {

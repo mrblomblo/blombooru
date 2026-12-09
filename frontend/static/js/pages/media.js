@@ -345,6 +345,7 @@ class MediaViewer extends MediaViewerBase {
             customDateInput.value = toLocalInputDateTime(this.currentMedia.custom_date || this.currentMedia.uploaded_at);
             this.initialCustomDateValue = customDateInput.value;
             this.updateSaveCustomDateButtonVisibility();
+            window.setUnsavedChanges?.('media-custom-date', () => this.hasUnsavedCustomDateChanges());
 
             customDateInput.oninput = () => this.updateSaveCustomDateButtonVisibility();
             customDateInput.onchange = () => this.updateSaveCustomDateButtonVisibility();
@@ -402,6 +403,7 @@ class MediaViewer extends MediaViewerBase {
             sourceInput.value = this.currentMedia.source || '';
             this.initialSourceValue = sourceInput.value.trim();
             this.updateSaveSourceButtonVisibility();
+            window.setUnsavedChanges?.('media-source', () => this.hasUnsavedSourceChanges());
 
             sourceInput.oninput = () => this.updateSaveSourceButtonVisibility();
             sourceInput.onchange = () => this.updateSaveSourceButtonVisibility();
@@ -604,30 +606,38 @@ class MediaViewer extends MediaViewerBase {
         }
     }
 
-    updateSaveCustomDateButtonVisibility() {
+    hasUnsavedCustomDateChanges() {
         const input = this.el('custom-date-input');
+        if (!input || !this.currentMedia) return false;
+        const currentVal = input.value.trim();
+        const initialVal = (this.initialCustomDateValue !== undefined)
+            ? this.initialCustomDateValue.trim()
+            : toLocalInputDateTime(this.currentMedia.custom_date || this.currentMedia.uploaded_at).trim();
+        return currentVal !== initialVal;
+    }
+
+    hasUnsavedSourceChanges() {
+        const input = this.el('source-input');
+        if (!input || !this.currentMedia) return false;
+        const currentVal = input.value.trim();
+        const initialVal = (this.initialSourceValue !== undefined)
+            ? this.initialSourceValue.trim()
+            : (this.currentMedia.source ? this.currentMedia.source.trim() : '');
+        return currentVal !== initialVal;
+    }
+
+    updateSaveCustomDateButtonVisibility() {
         const saveBtn = this.el('save-custom-date-btn');
         if (!saveBtn) return;
 
-        const currentVal = input ? input.value.trim() : '';
-        const initialVal = (this.initialCustomDateValue !== undefined)
-            ? this.initialCustomDateValue.trim()
-            : (this.currentMedia ? toLocalInputDateTime(this.currentMedia.custom_date || this.currentMedia.uploaded_at).trim() : '');
-        const isDifferent = currentVal !== initialVal;
-        saveBtn.style.display = isDifferent ? 'block' : 'none';
+        saveBtn.style.display = this.hasUnsavedCustomDateChanges() ? 'block' : 'none';
     }
 
     updateSaveSourceButtonVisibility() {
-        const input = this.el('source-input');
         const saveBtn = this.el('save-source-btn');
         if (!saveBtn) return;
 
-        const currentVal = input ? input.value.trim() : '';
-        const initialVal = (this.initialSourceValue !== undefined)
-            ? this.initialSourceValue.trim()
-            : ((this.currentMedia && this.currentMedia.source) ? this.currentMedia.source.trim() : '');
-        const isDifferent = currentVal !== initialVal;
-        saveBtn.style.display = isDifferent ? 'block' : 'none';
+        saveBtn.style.display = this.hasUnsavedSourceChanges() ? 'block' : 'none';
     }
 
     async updateRating(rating) {
@@ -670,6 +680,7 @@ class MediaViewer extends MediaViewerBase {
                             }
                         } catch (e) { }
                     }
+                    window.clearUnsavedChanges?.();
                     window.location.href = targetUrl;
                 } catch (e) {
                     app.showNotification(e.message, 'error', window.i18n.t('media.errors.deleting_media'));
@@ -681,6 +692,7 @@ class MediaViewer extends MediaViewerBase {
 
     // Cleanup method
     destroy() {
+        ['media-tags', 'media-description', 'media-custom-date', 'media-source'].forEach(k => window.clearUnsavedChanges?.(k));
         if (this._suggestedTagsRetryTimeout) {
             clearTimeout(this._suggestedTagsRetryTimeout);
             this._suggestedTagsRetryTimeout = null;

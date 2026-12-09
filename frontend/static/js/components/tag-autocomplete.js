@@ -637,6 +637,7 @@ class TagAutocomplete {
         nameInput.select();
 
         const closeModal = () => {
+            window.clearUnsavedChanges?.('tag-create-modal');
             modal.remove();
             document.removeEventListener('keydown', handleEscape);
             this.input.focus();
@@ -647,6 +648,10 @@ class TagAutocomplete {
                 sel.addRange(savedRange);
             }
         };
+
+        window.setUnsavedChanges?.('tag-create-modal', () => Boolean(
+            modal.isConnected && nameInput.value.trim().length > 0
+        ));
 
         const doCreate = async () => {
             const newName = nameInput.value.trim().toLowerCase().replace(/\s+/g, '_');

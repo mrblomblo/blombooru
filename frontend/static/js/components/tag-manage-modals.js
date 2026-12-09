@@ -121,9 +121,14 @@ const TagManageModals = {
         };
 
         const closeModal = () => {
+            window.clearUnsavedChanges?.('tag-merge-modal');
             modal.remove();
             document.removeEventListener('keydown', handleEscape);
         };
+
+        window.setUnsavedChanges?.('tag-merge-modal', () => Boolean(
+            modal.isConnected && input.value.trim().length > 0
+        ));
 
         const cancel = () => {
             closeModal();
@@ -428,9 +433,28 @@ const TagManageModals = {
         };
 
         const closeModal = () => {
+            window.clearUnsavedChanges?.('tag-edit-modal');
             modal.remove();
             document.removeEventListener('keydown', handleEscape);
         };
+
+        const initialNameNorm = (tagName || '').trim().toLowerCase();
+        const initialCatVal = currentCategory.value;
+        const initialRatingVal = fetchedRating;
+        const initialAliasSet = new Set((currentAliases || []).map(a => String(a).trim().toLowerCase()).filter(Boolean));
+        window.setUnsavedChanges?.('tag-edit-modal', () => {
+            if (!modal.isConnected) return false;
+            if (nameInput.value.trim().toLowerCase() !== initialNameNorm) return true;
+            if (categorySelect.getValue() !== initialCatVal) return true;
+            if (ratingSelect.getValue() !== initialRatingVal) return true;
+            const text = helper ? helper.getPlainTextFromDiv(aliasesInput) : (aliasesInput.textContent || '');
+            const curAliases = new Set(text.split(/\s+/).map(t => t.trim().toLowerCase()).filter(Boolean));
+            if (curAliases.size !== initialAliasSet.size) return true;
+            for (const a of curAliases) {
+                if (!initialAliasSet.has(a)) return true;
+            }
+            return false;
+        });
 
         const cancel = () => {
             closeModal();

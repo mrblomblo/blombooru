@@ -15,6 +15,7 @@ class AdminKeybindings {
             this._pendingBindings = JSON.parse(JSON.stringify(res.bindings || {}));
             this._render();
             this._bindGlobalEvents();
+            window.setUnsavedChanges?.('admin-keybindings', () => this._actions.some(a => this._isBindingDirty(a.id)));
         } catch (e) {
             console.error('AdminKeybindings: failed to load', e);
         }

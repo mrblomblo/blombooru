@@ -298,6 +298,7 @@
             const data = await response.json();
 
             if (response.ok) {
+                window.clearUnsavedChanges?.('onboarding');
                 showSuccess(`{{ t('onboarding.setup_complete') }}`);
                 setTimeout(() => {
                     window.location.href = '/';
@@ -328,5 +329,7 @@
     importBackupBtn.addEventListener('click', () => {
         handleOnboardingSubmit(true);
     });
+
+    window.trackUnsavedForm?.('onboarding', '#onboarding-form');
 </script>
 {% endblock %}

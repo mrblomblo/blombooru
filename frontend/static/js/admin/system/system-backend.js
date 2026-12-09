@@ -235,6 +235,7 @@ Object.assign(AdminSystem.prototype, {
             const syncBtn = document.getElementById('sync-shared-tags-btn');
             if (syncBtn) syncBtn.style.display = sharedTagsSettings.enabled ? 'inline-block' : 'none';
 
+            window.unsavedChanges?.markFormClean('admin-backend');
             app.showNotification(window.i18n.t('notifications.admin.backend_saved') || window.i18n.t('notifications.admin.settings_updated'), 'success');
         } catch (error) {
             app.showNotification(error.message, 'error', window.i18n.t('notifications.admin.error_saving_settings'));

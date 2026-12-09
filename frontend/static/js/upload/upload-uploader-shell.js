@@ -18,6 +18,7 @@ class UploadUploaderShell {
         this._originalUploadText = null;
 
         if (this.uploadArea) {
+            window.setUnsavedChanges?.('upload-shell', () => Boolean(this.isProcessingFiles));
             this.init();
         }
     }

@@ -66,9 +66,30 @@ Object.assign(MediaViewer.prototype, {
         await this.validateAndStyleTags();
     },
 
+    hasUnsavedTagChanges() {
+        const tagsInput = this.el('tags-input');
+        if (!tagsInput || !this.tagInputHelper || !this.currentMedia) return false;
+        const text = this.tagInputHelper.getPlainTextFromDiv(tagsInput).trim();
+        const visibleTags = text ? text.split(/\s+/).map(t => t.toLowerCase().trim()).filter(Boolean) : [];
+        const currentSet = new Set(visibleTags);
+        if (this.hiddenImpliedTags) {
+            for (const hidden of this.hiddenImpliedTags) {
+                if (hidden) currentSet.add(hidden.toLowerCase().trim());
+            }
+        }
+        const original = this.originalTags || new Set();
+        if (currentSet.size !== original.size) return true;
+        for (const t of currentSet) {
+            if (!original.has(t)) return true;
+        }
+        return false;
+    },
+
     setupTagInput() {
         const tagsInput = this.el('tags-input');
         if (!tagsInput) return;
+
+        window.setUnsavedChanges?.('media-tags', () => this.hasUnsavedTagChanges());
 
         this.tagInputHelper.setupTagInput(tagsInput, 'media-tags-input', {
             onValidate: () => { },
@@ -629,6 +650,7 @@ Object.assign(MediaViewer.prototype, {
                     implied_tags: impliedTagsPayload
                 })
             });
+            window.clearUnsavedChanges?.('media-tags');
             location.reload();
         } catch (e) {
             app.showNotification(e.message, 'error', window.i18n.t('notifications.media.error_updating_tags'));

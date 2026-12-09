@@ -37,6 +37,17 @@ class AlbumPicker {
 
         const searchInput = this.modal.querySelector('#album-picker-search');
         searchInput.addEventListener('input', (e) => this.tree.handleSearch(e.target.value));
+
+        const initialIds = new Set((this.options.preSelected || []).map(id => String(id)));
+        window.setUnsavedChanges?.('album-picker', () => {
+            if (!this.modal || !this.tree) return false;
+            const current = this.tree.options.selectedIds || new Set();
+            if (current.size !== initialIds.size) return true;
+            for (const id of current) {
+                if (!initialIds.has(String(id))) return true;
+            }
+            return false;
+        });
     }
 
     createModal() {
@@ -154,6 +165,7 @@ class AlbumPicker {
     }
 
     hide(triggerCancel = true) {
+        window.clearUnsavedChanges?.('album-picker');
         if (this.secondaryModal) {
             this.secondaryModal.close();
             this.secondaryModal = null;

@@ -129,10 +129,12 @@ class ManualReorder {
         }
 
         this.createActionBar();
+        window.setUnsavedChanges?.('manual-reorder', () => this.isActive && this.hasOrderChanged());
     }
 
     deactivate() {
         if (!this.isActive) return;
+        window.clearUnsavedChanges?.('manual-reorder');
         window.autoScroll?.stop();
         this.isActive = false;
         document.body.classList.remove('reorder-active-mode', 'is-dragging');

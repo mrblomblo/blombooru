@@ -34,6 +34,14 @@ class BulkWDTaggerModal extends BulkTagModalBase {
         this.init();
     }
 
+    hasUnsavedChanges() {
+        if (!this.isVisible) return false;
+        if (!this.isScanningComplete && !this.isCancelled && !this.reviewingJobId) {
+            return true;
+        }
+        return super.hasUnsavedChanges();
+    }
+
     getFooterLeftHTML() {
         const prefix = this.options.classPrefix;
         return `

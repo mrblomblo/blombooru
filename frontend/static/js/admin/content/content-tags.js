@@ -42,6 +42,9 @@ Object.assign(AdminContent.prototype, {
             },
             invertLogic: true
         });
+        window.setUnsavedChanges?.('admin-add-tags', () => Boolean(
+            this.app.tagInputHelper.getPlainTextFromDiv(tagsInput).trim()
+        ));
     },
 
     async addNewTags() {
@@ -289,6 +292,7 @@ Object.assign(AdminContent.prototype, {
                 body: JSON.stringify({ auto_apply_ai_tags: enabled })
             });
 
+            window.unsavedChanges?.markFormClean('admin-auto-ai-tags');
             app.showNotification(window.i18n.t('notifications.admin.auto_apply_ai_tags_saved') || window.i18n.t('notifications.admin.settings_updated'), 'success');
         } catch (error) {
             app.showNotification(error.message, 'error', window.i18n.t('notifications.admin.error_saving_settings'));
@@ -315,6 +319,7 @@ Object.assign(AdminContent.prototype, {
                 body: JSON.stringify({ media_type_tags: mediaTypeTags })
             });
 
+            window.unsavedChanges?.markFormClean('admin-media-type-tags');
             app.showNotification(window.i18n.t('notifications.admin.media_type_tags_saved') || window.i18n.t('notifications.admin.settings_updated'), 'success');
         } catch (error) {
             app.showNotification(error.message, 'error', window.i18n.t('notifications.admin.error_saving_settings'));

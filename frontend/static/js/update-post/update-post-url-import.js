@@ -20,6 +20,11 @@ class UpdatePostUrlImport extends UpdatePostModalBase {
         this._isApplying = false;
     }
 
+    hide() {
+        window.clearUnsavedChanges?.('update-post-url');
+        super.hide();
+    }
+
     build(onBack) {
         this.hide();
         this._fetchedPost = null;
@@ -95,6 +100,15 @@ class UpdatePostUrlImport extends UpdatePostModalBase {
         q('#upm-url-apply').addEventListener('click', () => this._applyFromUrl());
 
         this._registerEscapeHandler(() => this._onBack());
+        const initialUrl = (q('#upm-url-input')?.value || '').trim();
+        window.setUnsavedChanges?.('update-post-url', () => Boolean(
+            this._modal && (
+                this._fetchedPost ||
+                this._isFetching ||
+                this._isApplying ||
+                ((q('#upm-url-input')?.value || '').trim() !== initialUrl)
+            )
+        ));
 
         if (this._staged) {
             const item = this._staged.item;

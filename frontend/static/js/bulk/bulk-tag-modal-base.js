@@ -66,6 +66,23 @@ class BulkTagModalBase {
     init() {
         this.createModal();
         this.setupEventListeners();
+        window.setUnsavedChanges?.(`bulk-modal-${this.options.id}`, () => this.hasUnsavedChanges());
+    }
+
+    hasUnsavedChanges() {
+        if (!this.isVisible) return false;
+        for (const item of (this.itemsData || [])) {
+            const tags = this.getEffectiveItemTags(item);
+            const currentTags = item.currentTags || [];
+            const currentSet = new Set(currentTags.map(t => (typeof t === 'string' ? t : '').toLowerCase().trim()).filter(Boolean));
+            const newSet = new Set(tags.map(t => (typeof t === 'string' ? t : '').toLowerCase().trim()).filter(Boolean));
+            if (currentSet.size !== newSet.size ||
+                [...newSet].some(t => !currentSet.has(t)) ||
+                [...currentSet].some(t => !newSet.has(t))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     createModal() {
@@ -696,9 +713,6 @@ class BulkTagModalBase {
             });
         }
 
-        window.addEventListener('beforeunload', () => {
-            if (this.isVisible) this.handleUnload();
-        });
         window.addEventListener('pagehide', () => {
             if (this.isVisible) this.handleUnload();
         });
@@ -1347,6 +1361,7 @@ class BulkTagModalBase {
 
     destroy() {
         this.cancel();
+        window.clearUnsavedChanges?.(`bulk-modal-${this.options.id}`);
         if (this._escapeHandler) {
             document.removeEventListener('keydown', this._escapeHandler);
         }

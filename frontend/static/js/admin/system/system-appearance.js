@@ -238,6 +238,7 @@ Object.assign(AdminSystem.prototype, {
                 this._setBgUploadedFilename(uploadedFilename);
             }
 
+            window.unsavedChanges?.markFormClean('admin-custom-bg');
             app.showNotification(window.i18n.t('notifications.admin.theming_saved') || window.i18n.t('notifications.admin.settings_updated'), 'success');
         } catch (error) {
             app.showNotification(error.message, 'error', window.i18n.t('notifications.admin.error_saving_settings'));

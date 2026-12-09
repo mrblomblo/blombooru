@@ -475,6 +475,10 @@ class AdminSystem {
 
             this._settingsLoaded = true;
             this._applyBgPreview();
+            window.unsavedChanges?.markFormClean('admin-custom-bg');
+            window.unsavedChanges?.markFormClean('admin-backend');
+            window.unsavedChanges?.markFormClean('admin-media-type-tags');
+            window.unsavedChanges?.markFormClean('admin-auto-ai-tags');
         } catch (error) {
             console.error('Error loading settings:', error);
         }
@@ -599,6 +603,7 @@ class AdminSystem {
             }
             await this.loadThemes();
 
+            window.unsavedChanges?.markFormClean('admin-general');
             app.showNotification(window.i18n.t('notifications.admin.settings_updated'), 'success');
         } catch (error) {
             app.showNotification(error.message, 'error', window.i18n.t('notifications.admin.error_saving_settings'));

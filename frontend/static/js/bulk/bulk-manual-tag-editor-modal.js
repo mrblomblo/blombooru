@@ -12,6 +12,15 @@ class BulkManualTagEditorModal extends BulkTagModalBase {
         this.init();
     }
 
+    hasUnsavedChanges() {
+        if (!this.isVisible) return false;
+        const quickInput = this.modalElement?.querySelector(`#${this.options.classPrefix}-quick-input`);
+        if (quickInput && (quickInput.textContent || '').trim().length > 0) {
+            return true;
+        }
+        return super.hasUnsavedChanges();
+    }
+
     getContentHTML() {
         const prefix = this.options.classPrefix;
         return `

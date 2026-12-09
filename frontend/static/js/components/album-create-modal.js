@@ -114,6 +114,14 @@ class AlbumCreateModal {
             e.preventDefault();
             this.submit();
         });
+
+        const initialParent = String(this.options.parentAlbumId || '');
+        window.setUnsavedChanges?.('album-create-modal', () => Boolean(
+            this.modal && (
+                (this.modal.querySelector('#album-create-name-input')?.value || '').trim().length > 0 ||
+                (this.modal.querySelector('#album-create-parent-select')?.dataset.value || '') !== initialParent
+            )
+        ));
     }
 
     async loadParentAlbums() {
@@ -204,6 +212,7 @@ class AlbumCreateModal {
     close(result = null) {
         if (this._isClosing) return;
         this._isClosing = true;
+        window.clearUnsavedChanges?.('album-create-modal');
 
         if (this._escapeHandler) {
             document.removeEventListener('keydown', this._escapeHandler);

@@ -20,7 +20,11 @@ class UploadSession {
         this._nearDuplicateInFlight = false;
         this._nearDuplicateDirty = false;
 
-        window.addEventListener('beforeunload', () => {
+        window.setUnsavedChanges?.('upload-session', () => Boolean(
+            (this.sessionId && !this.isCommitting && this.items.size > 0) || this.isUploading || this.isCommitting
+        ));
+
+        window.addEventListener('pagehide', () => {
             if (this.sessionId && !this.isCommitting && this.items.size > 0) {
                 // Use keepalive fetch to clean up session on page reload/close
                 fetch(`/api/uploads/sessions/${this.sessionId}`, {

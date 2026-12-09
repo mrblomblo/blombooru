@@ -654,10 +654,14 @@ Object.assign(MediaViewer.prototype, {
 
             if (window.keybindings && window.keybindings.matches(e, 'media_nav_prev') && this.prevNavUrl) {
                 e.preventDefault();
-                window.location.href = this.prevNavUrl;
+                window.confirmLeaveWithUnsavedChanges(() => {
+                    window.location.href = this.prevNavUrl;
+                });
             } else if (window.keybindings && window.keybindings.matches(e, 'media_nav_next') && this.nextNavUrl) {
                 e.preventDefault();
-                window.location.href = this.nextNavUrl;
+                window.confirmLeaveWithUnsavedChanges(() => {
+                    window.location.href = this.nextNavUrl;
+                });
             }
         });
 

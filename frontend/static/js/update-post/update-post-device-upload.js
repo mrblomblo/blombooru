@@ -12,6 +12,8 @@ class UpdatePostDeviceUpload extends UpdatePostModalBase {
     }
 
     hide() {
+        window.clearUnsavedChanges?.('update-post-device');
+        this._deviceFile = null;
         if (this._objectUrl) {
             URL.revokeObjectURL(this._objectUrl);
             this._objectUrl = null;
@@ -238,6 +240,9 @@ class UpdatePostDeviceUpload extends UpdatePostModalBase {
         q('#upm-device-apply').addEventListener('click', () => this._applyFromDevice());
 
         this._registerEscapeHandler(() => this._onBack());
+        window.setUnsavedChanges?.('update-post-device', () => Boolean(
+            this._modal && (this._deviceFile || this._isUploading)
+        ));
     }
 
     _isAcceptableFile(file) {

@@ -20,9 +20,15 @@ class ApiKeyManageModal {
         }
         this.element.style.display = 'flex';
         document.body.style.overflow = 'hidden';
+        window.setUnsavedChanges?.('api-key-manage-modal', () => {
+            if (!this.element || this.element.style.display === 'none' || !this.keyData) return false;
+            const input = this.element.querySelector('#akm-name-input');
+            return Boolean(input && input.value.trim() !== (this.keyData.name || '').trim());
+        });
     }
 
     hide() {
+        window.clearUnsavedChanges?.('api-key-manage-modal');
         if (this.element) {
             this.element.style.display = 'none';
         }

@@ -88,6 +88,7 @@ const TagBulkModals = {
         };
 
         const close = () => {
+            window.clearUnsavedChanges?.(id);
             modal.remove();
             document.removeEventListener('keydown', handleEscape);
         };
@@ -315,6 +316,9 @@ const TagBulkModals = {
         }
 
         input.addEventListener('input', () => input.classList.remove('border-danger'));
+        window.setUnsavedChanges?.('tag-bulk-implies-modal', () => Boolean(
+            modal.isConnected && input.value.trim().length > 0
+        ));
         input.focus();
     },
 
@@ -427,6 +431,9 @@ const TagBulkModals = {
             }
         });
 
+        window.setUnsavedChanges?.('tag-bulk-merge-modal', () => Boolean(
+            modal.isConnected && input.value.trim().length > 0
+        ));
         input.focus();
     },
 

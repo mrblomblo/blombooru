@@ -391,12 +391,14 @@ class MediaPickerModal {
         this.root.style.display = 'flex';
         this.isOpen = true;
         document.body.style.overflow = 'hidden';
+        window.setUnsavedChanges?.('media-picker-modal', () => Boolean(this.isOpen && this.selectedItems.size > 0));
 
         this._updateFooter();
         this._loadGallery();
     }
 
     close() {
+        window.clearUnsavedChanges?.('media-picker-modal');
         if (!this.root) return;
         this.root.style.display = 'none';
         this.isOpen = false;

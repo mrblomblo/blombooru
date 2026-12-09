@@ -106,6 +106,7 @@ class TagImplicationManager {
     init() {
         this.registerMaintenanceJobs();
         this.form.addEventListener('submit', (e) => this.handleSubmit(e));
+        window.trackUnsavedForm?.('admin-tag-implications', this.form);
 
         if (this.cancelBtn) {
             this.cancelBtn.addEventListener('click', () => this.resetForm());
@@ -339,6 +340,7 @@ class TagImplicationManager {
             setTimeout(() => this.tagInputHelper.validateAndStyleTags(this.impliedInput), 100);
         }
         if (this.cancelBtn) this.cancelBtn.style.display = 'inline-block';
+        window.unsavedChanges?.markFormClean('admin-tag-implications');
         this.form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
@@ -347,6 +349,7 @@ class TagImplicationManager {
         if (this.targetInput) this.targetInput.textContent = '';
         if (this.impliedInput) this.impliedInput.textContent = '';
         if (this.cancelBtn) this.cancelBtn.style.display = 'none';
+        window.unsavedChanges?.markFormClean('admin-tag-implications');
     }
 
     async handleSubmit(e) {

@@ -12,6 +12,7 @@ class BooruConfigManager {
 
         if (this.form) {
             this.form.addEventListener('submit', (e) => this.handleSubmit(e));
+            window.trackUnsavedForm?.('admin-booru-config', this.form);
         }
 
         this.loadConfigs();
@@ -96,6 +97,7 @@ class BooruConfigManager {
             domainInput.value = '';
             usernameInput.value = '';
             apiKeyInput.value = '';
+            window.unsavedChanges?.markFormClean('admin-booru-config');
 
             this.loadConfigs();
         } catch (e) {

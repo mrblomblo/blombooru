@@ -17,12 +17,10 @@ class ModelDownloadModal {
         this._resolvePromise = null;
 
         this._unloadHandler = () => this.handleUnload();
-        window.addEventListener('beforeunload', this._unloadHandler);
         window.addEventListener('pagehide', this._unloadHandler);
     }
 
     destroy() {
-        window.removeEventListener('beforeunload', this._unloadHandler);
         window.removeEventListener('pagehide', this._unloadHandler);
         if (this.modal) {
             this.modal.destroy();
