@@ -237,3 +237,252 @@ window.setCookie = function (name, value, days = 365) {
     expires.setTime(expires.getTime() + days * 24 * 60 * 60 * 1000);
     document.cookie = `${name}=${encodeURIComponent(value)};expires=${expires.toUTCString()};path=/;SameSite=Lax`;
 };
+
+class UnsavedChangesGuard {
+    constructor() {
+        this._sources = new Map();
+        this._trackedForms = new Map();
+        this._bypass = false;
+        this._bypassTimer = null;
+        this._activeModal = null;
+        this._init();
+    }
+
+    _init() {
+        window.addEventListener('beforeunload', (e) => {
+            if (!this.hasUnsavedChanges()) return;
+            const message = this.getWarningMessage();
+            e.preventDefault();
+            e.returnValue = message;
+            return message;
+        });
+
+        window.addEventListener('pageshow', () => {
+            this._bypass = false;
+            if (this._bypassTimer) {
+                clearTimeout(this._bypassTimer);
+                this._bypassTimer = null;
+            }
+        });
+
+        document.addEventListener('click', (e) => {
+            if (e.defaultPrevented) return;
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+
+            const link = e.target.closest('a[href]');
+            if (!link) return;
+            if (link.hasAttribute('download') || link.hasAttribute('data-no-unsaved-prompt')) return;
+            if (link.target && link.target !== '_self') return;
+
+            const rawHref = (link.getAttribute('href') || '').trim();
+            if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('javascript:') || rawHref.startsWith('mailto:') || rawHref.startsWith('tel:')) {
+                return;
+            }
+
+            let targetUrl;
+            try {
+                targetUrl = new URL(link.href, window.location.href);
+            } catch {
+                return;
+            }
+
+            if (targetUrl.origin === window.location.origin &&
+                targetUrl.pathname === window.location.pathname &&
+                targetUrl.search === window.location.search &&
+                targetUrl.hash) {
+                return;
+            }
+
+            if (!this.hasUnsavedChanges()) return;
+
+            e.preventDefault();
+            this.confirmLeave(() => {
+                window.location.href = targetUrl.href;
+            });
+        });
+    }
+
+    getWarningTitle() {
+        return window.i18n.t('common.unsaved_changes_title');
+    }
+
+    getWarningMessage() {
+        return window.i18n.t('common.unsaved_changes_message');
+    }
+
+    set(keyOrState, stateOrChecker) {
+        let key;
+        let value;
+        if (arguments.length === 1) {
+            key = 'default';
+            value = keyOrState;
+        } else {
+            key = String(keyOrState || 'default');
+            value = stateOrChecker;
+        }
+
+        if (!value) {
+            this._sources.delete(key);
+            return;
+        }
+
+        this._sources.set(key, typeof value === 'function' ? value : true);
+    }
+
+    clear(key = null) {
+        if (key !== null && key !== undefined) {
+            const k = String(key);
+            this._sources.delete(k);
+            this._trackedForms.delete(k);
+            return;
+        }
+        this._sources.clear();
+        this._trackedForms.clear();
+    }
+
+    bypassTemporarily(durationMs = 2000) {
+        this._bypass = true;
+        if (this._bypassTimer) clearTimeout(this._bypassTimer);
+        this._bypassTimer = setTimeout(() => {
+            this._bypass = false;
+            this._bypassTimer = null;
+        }, durationMs);
+    }
+
+    _resolveTarget(target) {
+        if (!target) return null;
+        if (typeof target === 'function') return target();
+        if (typeof target === 'string') return document.querySelector(target);
+        return target;
+    }
+
+    _serializeContainer(root, extraState = null) {
+        const fields = [];
+        const controls = root.querySelectorAll('input, textarea, select, .custom-select, [contenteditable="true"]');
+        for (const el of controls) {
+            if (el.closest('[data-unsaved-ignore]')) continue;
+            const tag = el.tagName;
+            if (tag === 'INPUT') {
+                const type = (el.type || 'text').toLowerCase();
+                if (type === 'submit' || type === 'button' || type === 'reset' || type === 'image') continue;
+                if (el.readOnly) continue;
+                if (type === 'checkbox' || type === 'radio') {
+                    fields.push(el.checked);
+                } else if (type === 'file') {
+                    fields.push(Array.from(el.files || []).map(f => `${f.name}:${f.size}:${f.lastModified}`).join(','));
+                } else {
+                    fields.push(el.value);
+                }
+            } else if (tag === 'TEXTAREA' || tag === 'SELECT') {
+                if (el.readOnly) continue;
+                fields.push(el.value);
+            } else if (el.classList.contains('custom-select')) {
+                fields.push(el.dataset.value || '');
+            } else if (el.getAttribute('contenteditable') === 'true') {
+                fields.push((el.textContent || '').trim().replace(/\s+/g, ' '));
+            }
+        }
+        const extra = typeof extraState === 'function' ? extraState() : null;
+        return JSON.stringify({ fields, extra });
+    }
+
+    trackForm(key, target, options = {}) {
+        const k = String(key);
+        const { extraState = null, deferBaseline = false } = options;
+        const entry = { target, extraState, baseline: null };
+        this._trackedForms.set(k, entry);
+        this._sources.set(k, () => this.isFormDirty(k));
+        if (!deferBaseline) {
+            this.markFormClean(k);
+        }
+    }
+
+    markFormClean(key) {
+        const entry = this._trackedForms.get(String(key));
+        if (!entry) return;
+        const root = this._resolveTarget(entry.target);
+        if (!root || !root.isConnected) {
+            entry.baseline = null;
+            return;
+        }
+        entry.baseline = this._serializeContainer(root, entry.extraState);
+    }
+
+    isFormDirty(key) {
+        const entry = this._trackedForms.get(String(key));
+        if (!entry || entry.baseline === null) return false;
+        const root = this._resolveTarget(entry.target);
+        if (!root || !root.isConnected) return false;
+        return this._serializeContainer(root, entry.extraState) !== entry.baseline;
+    }
+
+    hasUnsavedChanges() {
+        if (this._bypass) return false;
+        for (const [, stateOrChecker] of this._sources) {
+            try {
+                const dirty = typeof stateOrChecker === 'function'
+                    ? Boolean(stateOrChecker())
+                    : Boolean(stateOrChecker);
+                if (dirty) return true;
+            } catch (e) {
+                console.error('Error checking unsaved changes:', e);
+            }
+        }
+        return false;
+    }
+
+    confirmLeave(onConfirm, onCancel = null) {
+        if (!this.hasUnsavedChanges()) {
+            if (typeof onConfirm === 'function') onConfirm();
+            return;
+        }
+
+        if (this._activeModal && this._activeModal.isVisible) {
+            return;
+        }
+
+        if (typeof ModalHelper === 'function') {
+            const modal = new ModalHelper({
+                id: 'unsaved-changes-leave-modal',
+                type: 'warning',
+                title: this.getWarningTitle(),
+                message: escapeHtml(this.getWarningMessage()),
+                confirmText: window.i18n.t('common.leave_page'),
+                cancelText: window.i18n.t('common.stay_on_page'),
+                confirmId: 'unsaved-changes-confirm-leave',
+                cancelId: 'unsaved-changes-confirm-stay',
+                onConfirm: () => {
+                    this._activeModal = null;
+                    modal.destroy();
+                    this.bypassTemporarily();
+                    if (typeof onConfirm === 'function') onConfirm();
+                },
+                onCancel: () => {
+                    this._activeModal = null;
+                    modal.destroy();
+                    if (typeof onCancel === 'function') onCancel();
+                }
+            });
+            this._activeModal = modal;
+            modal.show();
+            const stayBtn = modal.modalElement?.querySelector('#unsaved-changes-confirm-stay');
+            if (stayBtn) stayBtn.focus();
+        } else {
+            if (window.confirm(this.getWarningMessage())) {
+                this.bypassTemporarily();
+                if (typeof onConfirm === 'function') onConfirm();
+            } else if (typeof onCancel === 'function') {
+                onCancel();
+            }
+        }
+    }
+}
+
+window.unsavedChanges = new UnsavedChangesGuard();
+window.setUnsavedChanges = function (...args) {
+    return window.unsavedChanges.set(...args);
+};
+window.clearUnsavedChanges = (key = null) => window.unsavedChanges.clear(key);
+window.hasUnsavedChanges = () => window.unsavedChanges.hasUnsavedChanges();
+window.trackUnsavedForm = (key, target, options) => window.unsavedChanges.trackForm(key, target, options);
+window.confirmLeaveWithUnsavedChanges = (onConfirm, onCancel = null) => window.unsavedChanges.confirmLeave(onConfirm, onCancel);

@@ -157,12 +157,19 @@ class Blombooru {
     }
 
     async logout() {
-        try {
-            await fetch('/api/admin/logout', { method: 'POST' });
-            this.isAuthenticated = false;
-            window.location.href = '/';
-        } catch (error) {
-            console.error('Error logging out:', error);
+        const doLogout = async () => {
+            try {
+                await fetch('/api/admin/logout', { method: 'POST' });
+                this.isAuthenticated = false;
+                window.location.href = '/';
+            } catch (error) {
+                console.error('Error logging out:', error);
+            }
+        };
+        if (window.confirmLeaveWithUnsavedChanges) {
+            window.confirmLeaveWithUnsavedChanges(doLogout);
+        } else {
+            await doLogout();
         }
     }
 
@@ -294,15 +301,25 @@ class Blombooru {
         if (searchInput) searchInput.value = query;
         if (searchInputMobile) searchInputMobile.value = query;
 
-        if (query) {
-            window.location.href = `/?q=${encodeURIComponent(query)}`;
+        const targetUrl = query ? `/?q=${encodeURIComponent(query)}` : '/';
+        if (window.confirmLeaveWithUnsavedChanges) {
+            window.confirmLeaveWithUnsavedChanges(() => {
+                window.location.href = targetUrl;
+            });
         } else {
-            // If no query, just go to home
-            window.location.href = '/';
+            window.location.href = targetUrl;
         }
     }
 
     async performRandomSearch() {
+        if (window.hasUnsavedChanges?.()) {
+            window.confirmLeaveWithUnsavedChanges(() => this._executeRandomSearch());
+            return;
+        }
+        await this._executeRandomSearch();
+    }
+
+    async _executeRandomSearch() {
         const sidebarMode = document.body.dataset.sidebarMode || window.SIDEBAR_FILTER_MODE || 'rating';
         let rating = '';
 
